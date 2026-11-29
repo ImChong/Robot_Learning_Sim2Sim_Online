@@ -57,25 +57,27 @@
 
     <fieldset class="pg-fieldset">
       <legend class="pg-legend">{{ t.builtinExamplesLegend }}</legend>
-      <div class="pg-btn-row">
+      <p class="pg-hint mt-0 mb-2">{{ t.builtinExamplesHint }}</p>
+      <div class="pg-example-list">
         <button
+          v-for="item in verifiedExamples"
+          :key="item.id"
           type="button"
-          class="pg-btn"
-          data-test="pg-example-g1-urdf"
+          class="pg-example-card"
+          :data-test="item.testId"
           :disabled="loadingExample"
-          @click="$emit('load-builtin', 'g1_urdf')"
+          @click="$emit('load-builtin', item.id)"
         >
-          {{ t.loadExampleG1Urdf }}
+          <span class="pg-example-main">
+            <span class="pg-example-title">{{ t[item.titleKey] }}</span>
+            <span class="pg-example-meta">{{ t[item.metaKey] }}</span>
+          </span>
+          <span v-if="loadingExampleId === item.id" class="pg-badge-mini">...</span>
+          <i v-else class="ph ph-play-circle" aria-hidden="true"></i>
         </button>
-        <button
-          type="button"
-          class="pg-btn"
-          data-test="pg-example-microduck"
-          :disabled="loadingExample"
-          @click="$emit('load-builtin', 'microduck')"
-        >
-          {{ t.loadExampleMicroduck }}
-        </button>
+      </div>
+      <div v-if="loadingExample" class="pg-meta-line" role="status">
+        {{ t.loadingExampleText }}
       </div>
     </fieldset>
 
@@ -229,8 +231,42 @@ const props = defineProps({
   selectedEntry: { type: String, default: null },
   robotFileStats: { type: Object, required: true },
   diagnostics: { type: Array, default: () => [] },
-  loadingExample: { type: Boolean, default: false }
+  loadingExample: { type: Boolean, default: false },
+  loadingExampleId: { type: String, default: null }
 });
+
+const verifiedExamples = [
+  {
+    id: 'berkeley_biped',
+    testId: 'pg-example-berkeley-biped',
+    titleKey: 'loadExampleBerkeleyBiped',
+    metaKey: 'loadExampleBerkeleyMeta'
+  },
+  {
+    id: 'g1_isaaclab',
+    testId: 'pg-example-g1-isaaclab',
+    titleKey: 'loadExampleG1IsaacLab',
+    metaKey: 'loadExampleG1IsaacLabMeta'
+  },
+  {
+    id: 'go2_backflip',
+    testId: 'pg-example-go2-backflip',
+    titleKey: 'loadExampleGo2Backflip',
+    metaKey: 'loadExampleGo2BackflipMeta'
+  },
+  {
+    id: 'g1_urdf',
+    testId: 'pg-example-g1-urdf',
+    titleKey: 'loadExampleG1Urdf',
+    metaKey: 'loadExampleG1UrdfMeta'
+  },
+  {
+    id: 'microduck',
+    testId: 'pg-example-microduck',
+    titleKey: 'loadExampleMicroduck',
+    metaKey: 'loadExampleMicroduckMeta'
+  }
+];
 
 const emit = defineEmits([
   'upload-files',

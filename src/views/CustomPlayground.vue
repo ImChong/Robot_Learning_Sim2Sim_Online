@@ -35,6 +35,15 @@
         >
           {{ t.triggerPhaseBtn }}
         </button>
+        <button
+          type="button"
+          class="pg-btn pg-btn-sm"
+          data-test="pg-open-guide-btn"
+          @click="openGuide(0)"
+        >
+          <i class="ph ph-compass" aria-hidden="true"></i>
+          <span>{{ t.openGuideBtn }}</span>
+        </button>
       </div>
 
       <div class="pg-hud-metrics" role="status">
@@ -136,6 +145,7 @@
             :robot-file-stats="robotFileStats"
             :diagnostics="modelDiagnostics"
             :loading-example="loadingExample"
+            :loading-example-id="loadingExampleId"
             @upload-files="handleUploadRobotFiles"
             @upload-zip="handleUploadRobotZip"
             @select-entry="handleSelectRobotEntry"
@@ -212,6 +222,13 @@
         </div>
       </template>
     </aside>
+
+    <PlaygroundGuideDialog
+      v-model:step-index="guideStepIndex"
+      :open="guideOpen"
+      :t="t"
+      @dismiss="handleGuideDismiss"
+    />
   </div>
 </template>
 
@@ -219,6 +236,8 @@
 import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import loadMujoco from '@/simulation/loadMujoco.js';
 import { playgroundTranslations } from '@/components/playground/playgroundI18n.js';
+import { PLAYGROUND_GUIDE_STEPS } from '@/components/playground/guideSteps.js';
+import PlaygroundGuideDialog from '@/components/playground/PlaygroundGuideDialog.vue';
 import ModelUploadTab from '@/components/playground/ModelUploadTab.vue';
 import PolicyConfigTab from '@/components/playground/PolicyConfigTab.vue';
 import SceneEditorTab from '@/components/playground/SceneEditorTab.vue';
@@ -240,8 +259,10 @@ import {
 import {
   clearPlaygroundConfigLocal,
   clearPlaygroundFilesCache,
+  hasSeenPlaygroundGuide,
   loadPlaygroundConfigLocal,
   loadPlaygroundFilesCache,
+  markPlaygroundGuideSeen,
   savePlaygroundConfigLocal,
   savePlaygroundFilesCache
 } from '@/simulation/customPlayground/storage.js';
@@ -258,6 +279,9 @@ const canvasContainer = ref(null);
 const activeTab = ref('model');
 const isDrawerCollapsed = ref(false);
 const loadingExample = ref(false);
+const loadingExampleId = ref(null);
+const guideOpen = ref(false);
+const guideStepIndex = ref(0);
 const runtimeError = ref('');
 const sceneError = ref('');
 const configStatusMessage = ref('');
@@ -1032,43 +1056,121 @@ async function fetchBinary(url) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+function linkPoliciesFromOnnxMap(onnxByName) {
+  const nextBytes = new Map();
+  const nextInfo = new Map();
+  for (const pol of config.policies) {
+    const fileName = pol.onnxFileName || '';
+    const baseName = fileName.split('/').pop();
+    const bytes = onnxByName.get(fileName) ?? (baseName ? onnxByName.get(baseName) : null);
+    if (bytes) {
+      nextBytes.set(pol.id, bytes);
+      nextInfo.set(pol.id, inspectOnnxBytes(bytes));
+    }
+  }
+  onnxFilesByPolicyId.value = nextBytes;
+  onnxInfoByPolicyId.value = nextInfo;
+}
+
+async function loadG1BaseRobotFiles() {
+  const [urdfText, filesListText] = await Promise.all([
+    fetch('./examples/playground/g1_29dof_rev_1_0.urdf').then((r) => r.text()),
+    fetch('./examples/scenes/files.json').then((r) => r.text())
+  ]);
+  const allSceneFiles = JSON.parse(filesListText);
+  const g1Meshes = allSceneFiles.filter((f) => f.startsWith('g1_amp/assets/'));
+  const nextRobotFiles = new Map();
+  nextRobotFiles.set('g1_29dof_rev_1_0.urdf', new TextEncoder().encode(urdfText));
+
+  await Promise.all(g1Meshes.map(async (rel) => {
+    const meshName = rel.slice('g1_amp/assets/'.length);
+    const bytes = await fetchBinary(`./examples/scenes/${rel}`);
+    nextRobotFiles.set(`meshes/${meshName}`, bytes);
+  }));
+  return nextRobotFiles;
+}
+
+async function loadZipExampleBundle(zipUrl, configUrl, entryPath) {
+  const [zipBytes, cfgText] = await Promise.all([
+    fetchBinary(zipUrl),
+    fetch(configUrl).then((r) => {
+      if (!r.ok) throw new Error(`Failed to fetch ${configUrl}: ${r.status}`);
+      return r.text();
+    })
+  ]);
+  const entries = await unpackZipBytes(zipBytes);
+  const nextRobotFiles = new Map();
+  const onnxByName = new Map();
+  for (const entry of entries) {
+    if (entry.ext === 'onnx') {
+      onnxByName.set(entry.path, entry.bytes);
+      onnxByName.set(entry.name, entry.bytes);
+    } else {
+      nextRobotFiles.set(entry.path, entry.bytes);
+    }
+  }
+  robotFiles.value = nextRobotFiles;
+  sceneMeshFiles.value = new Map();
+  analyzeUploadedRobot(entryPath, false);
+
+  const imported = importPlaygroundConfig(cfgText, { robotJoints: robotAnalysis.value.joints });
+  applyImportedConfigObject(imported);
+  linkPoliciesFromOnnxMap(onnxByName);
+  scheduleAutoSave(true);
+  await startSimulation();
+}
+
 async function handleLoadBuiltinExample(which) {
   loadingExample.value = true;
+  loadingExampleId.value = which;
   runtimeError.value = '';
   try {
     if (which === 'g1_urdf') {
-      const [urdfText, filesListText, cfgText, onnxBytes] = await Promise.all([
-        fetch('./examples/playground/g1_29dof_rev_1_0.urdf').then((r) => r.text()),
-        fetch('./examples/scenes/files.json').then((r) => r.text()),
+      const [nextRobotFiles, cfgText, onnxBytes] = await Promise.all([
+        loadG1BaseRobotFiles(),
         fetch('./examples/playground/g1_amp_urdf.playground.json').then((r) => r.text()),
         fetchBinary('./examples/checkpoints/g1/walk_run_getup/model_60000.onnx')
       ]);
-
-      const allSceneFiles = JSON.parse(filesListText);
-      const g1Meshes = allSceneFiles.filter((f) => f.startsWith('g1_amp/assets/'));
-      const nextRobotFiles = new Map();
-      nextRobotFiles.set('g1_29dof_rev_1_0.urdf', new TextEncoder().encode(urdfText));
-
-      await Promise.all(g1Meshes.map(async (rel) => {
-        const meshName = rel.slice('g1_amp/assets/'.length);
-        const bytes = await fetchBinary(`./examples/scenes/${rel}`);
-        nextRobotFiles.set(`meshes/${meshName}`, bytes);
-      }));
-
       robotFiles.value = nextRobotFiles;
+      sceneMeshFiles.value = new Map();
       analyzeUploadedRobot('g1_29dof_rev_1_0.urdf', false);
 
       const imported = importPlaygroundConfig(cfgText, { robotJoints: robotAnalysis.value.joints });
       applyImportedConfigObject(imported);
-
-      const pol = config.policies[0];
-      if (pol) {
-        const info = inspectOnnxBytes(onnxBytes);
-        onnxFilesByPolicyId.value = new Map([[pol.id, onnxBytes]]);
-        onnxInfoByPolicyId.value = new Map([[pol.id, info]]);
-      }
+      linkPoliciesFromOnnxMap(new Map([['model_60000.onnx', onnxBytes]]));
       scheduleAutoSave(true);
       await startSimulation();
+    } else if (which === 'g1_isaaclab') {
+      const [nextRobotFiles, cfgText, isaacOnnx, ampOnnx] = await Promise.all([
+        loadG1BaseRobotFiles(),
+        fetch('./examples/playground/unitree_g1_isaaclab_velocity.playground.json').then((r) => r.text()),
+        fetchBinary('./examples/playground/unitree_g1_isaaclab_policy.onnx'),
+        fetchBinary('./examples/checkpoints/g1/walk_run_getup/model_60000.onnx')
+      ]);
+      robotFiles.value = nextRobotFiles;
+      sceneMeshFiles.value = new Map();
+      analyzeUploadedRobot('g1_29dof_rev_1_0.urdf', false);
+
+      const imported = importPlaygroundConfig(cfgText, { robotJoints: robotAnalysis.value.joints });
+      applyImportedConfigObject(imported);
+      linkPoliciesFromOnnxMap(new Map([
+        ['policy.onnx', isaacOnnx],
+        ['model_60000.onnx', ampOnnx]
+      ]));
+      scheduleAutoSave(true);
+      await startSimulation();
+    } else if (which === 'berkeley_biped') {
+      await loadZipExampleBundle(
+        './examples/playground/berkeley_humanoid_lite_biped.zip',
+        './examples/playground/berkeley_humanoid_lite_biped.playground.json',
+        'urdf/berkeley_humanoid_lite_biped.urdf'
+      );
+    } else if (which === 'go2_backflip') {
+      await loadZipExampleBundle(
+        './examples/playground/unitree_go2_backflip.zip',
+        './examples/playground/unitree_go2_backflip.playground.json',
+        'go2_isaac.xml'
+      );
     } else if (which === 'microduck') {
       const [filesListText, cfgText, walkOnnx, standOnnx] = await Promise.all([
         fetch('./examples/scenes/files.json').then((r) => r.text()),
@@ -1084,23 +1186,15 @@ async function handleLoadBuiltinExample(which) {
         nextRobotFiles.set(sub, await fetchBinary(`./examples/scenes/${rel}`));
       }));
       robotFiles.value = nextRobotFiles;
+      sceneMeshFiles.value = new Map();
       analyzeUploadedRobot('scene.xml', false);
 
       const imported = importPlaygroundConfig(cfgText, { robotJoints: robotAnalysis.value.joints });
       applyImportedConfigObject(imported);
-
-      const nextBytes = new Map();
-      const nextInfo = new Map();
-      if (config.policies[0]) {
-        nextBytes.set(config.policies[0].id, walkOnnx);
-        nextInfo.set(config.policies[0].id, inspectOnnxBytes(walkOnnx));
-      }
-      if (config.policies[1]) {
-        nextBytes.set(config.policies[1].id, standOnnx);
-        nextInfo.set(config.policies[1].id, inspectOnnxBytes(standOnnx));
-      }
-      onnxFilesByPolicyId.value = nextBytes;
-      onnxInfoByPolicyId.value = nextInfo;
+      linkPoliciesFromOnnxMap(new Map([
+        ['alpha_walking.onnx', walkOnnx],
+        ['alpha_stand.onnx', standOnnx]
+      ]));
       scheduleAutoSave(true);
       await startSimulation();
     }
@@ -1108,8 +1202,34 @@ async function handleLoadBuiltinExample(which) {
     runtimeError.value = `Failed to load built-in example: ${err?.message || String(err)}`;
   } finally {
     loadingExample.value = false;
+    loadingExampleId.value = null;
   }
 }
+
+function openGuide(startStep = 0) {
+  const clamped = Math.max(0, Math.min(startStep, PLAYGROUND_GUIDE_STEPS.length - 1));
+  guideStepIndex.value = clamped;
+  isDrawerCollapsed.value = false;
+  const step = PLAYGROUND_GUIDE_STEPS[clamped];
+  if (step?.tab) {
+    activeTab.value = step.tab;
+  }
+  guideOpen.value = true;
+}
+
+function handleGuideDismiss() {
+  guideOpen.value = false;
+  markPlaygroundGuideSeen();
+}
+
+watch(guideStepIndex, (idx) => {
+  if (!guideOpen.value) return;
+  isDrawerCollapsed.value = false;
+  const step = PLAYGROUND_GUIDE_STEPS[idx];
+  if (step?.tab) {
+    activeTab.value = step.tab;
+  }
+});
 
 function handleKeyDown(e) {
   if (!keyboardEnabled.value || !isRunning.value) return;
@@ -1222,6 +1342,10 @@ onMounted(async () => {
     analyzeUploadedRobot(config.robot.entryPath, true);
     await previewRobotInScene();
   }
+
+  if (!hasSeenPlaygroundGuide()) {
+    openGuide(0);
+  }
 });
 
 onBeforeUnmount(async () => {
@@ -1247,6 +1371,8 @@ defineExpose({
   switchLivePolicy,
   addObstacle,
   updateCommands,
+  openGuide,
+  isGuideOpen: () => guideOpen.value,
   waitForAutoSave: flushAutoSaveNow
 });
 </script>
@@ -1961,6 +2087,76 @@ defineExpose({
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.pg-drawer-body :deep(.pg-example-list) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pg-drawer-body :deep(.pg-example-card) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-alt);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pg-drawer-body :deep(.pg-example-card:hover:not(:disabled)) {
+  border-color: var(--accent);
+  background: rgba(122, 167, 238, 0.1);
+}
+
+.pg-drawer-body :deep(.pg-example-card:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pg-drawer-body :deep(.pg-example-card i) {
+  font-size: 1.125rem;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pg-drawer-body :deep(.pg-example-main) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pg-drawer-body :deep(.pg-example-title) {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.pg-drawer-body :deep(.pg-example-meta) {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.pg-drawer-body :deep(.pg-badge-mini) {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 @media (max-width: 768px) {
