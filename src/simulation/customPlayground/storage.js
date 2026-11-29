@@ -159,6 +159,41 @@ export async function loadPlaygroundFilesCache() {
   }
 }
 
+export const GUIDE_SEEN_STORAGE_KEY = 'rl-sim2sim-playground-guide-seen-v1';
+
+export function hasSeenPlaygroundGuide() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) === '1';
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return false;
+}
+
+export function markPlaygroundGuideSeen() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1');
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function resetPlaygroundGuideSeen() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(GUIDE_SEEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export async function clearPlaygroundFilesCache() {
   let db = null;
   try {
