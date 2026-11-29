@@ -1,0 +1,309 @@
+{
+  "format": "sim2sim-playground-config-v1",
+  "version": 1,
+  "metadata": {
+    "name": "Custom Sim2Sim Workspace",
+    "updatedAt": "2026-11-29T15:57:18.703Z",
+    "exportedAt": "2026-11-29T15:57:18.704Z"
+  },
+  "fileManifest": {
+    "robotEntry": "go2_isaac.xml",
+    "robotFiles": [],
+    "policyOnnxFiles": [
+      {
+        "policyId": "pol_go2_backflip",
+        "name": "Go2 Backflip Actor (60D)",
+        "onnxFileName": "model_6000_actor.onnx"
+      }
+    ],
+    "sceneMeshFiles": []
+  },
+  "robot": {
+    "entryPath": "go2_isaac.xml",
+    "floatingBase": true,
+    "rootPos": [
+      0,
+      0,
+      0.32
+    ],
+    "enableSelfCollision": false,
+    "skipUnsupportedMeshes": false,
+    "autoInjectActuators": true,
+    "defaultArmature": 0.01,
+    "defaultDamping": 0.05,
+    "defaultFrictionLoss": 0
+  },
+  "sim": {
+    "timestep": 0.005,
+    "decimation": 4,
+    "integrator": "implicitfast",
+    "cameraFollow": true,
+    "renderScale": 1.5,
+    "reflectionQuality": 2,
+    "autoRepeatPhase": false
+  },
+  "commands": {
+    "vx": 0,
+    "vy": 0,
+    "yawRate": 0,
+    "vxLimits": [
+      -1.5,
+      2
+    ],
+    "vyLimits": [
+      -1,
+      1
+    ],
+    "yawLimits": [
+      -2,
+      2
+    ]
+  },
+  "activePolicyId": "pol_go2_backflip",
+  "policies": [
+    {
+      "id": "pol_go2_backflip",
+      "name": "Go2 Backflip Actor (60D)",
+      "onnxFileName": "model_6000_actor.onnx",
+      "inputTensorName": "observation",
+      "outputTensorName": "action",
+      "extraInputBindings": {},
+      "controlMode": "target_position_pd",
+      "useMujocoPositionActuator": false,
+      "actionClip": 8,
+      "globalHistoryLength": 1,
+      "globalHistoryOrder": "oldest_first",
+      "switchResetRule": "reset_all",
+      "obsTerms": [
+        {
+          "id": "term_mx20vpbj_yrky",
+          "type": "base_ang_vel",
+          "scale": 0.25,
+          "offset": 0,
+          "clip": [
+            -100,
+            100
+          ],
+          "clipBeforeScale": false,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpbj_y4aj",
+          "type": "projected_gravity",
+          "scale": 1,
+          "offset": 0,
+          "clip": [
+            -100,
+            100
+          ],
+          "clipBeforeScale": false,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpbj_lf74",
+          "type": "joint_pos_rel",
+          "scale": 1,
+          "offset": 0,
+          "clip": [
+            -100,
+            100
+          ],
+          "clipBeforeScale": false,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpbj_jlnz",
+          "type": "joint_vel",
+          "scale": 0.05,
+          "offset": 0,
+          "clip": [
+            -100,
+            100
+          ],
+          "clipBeforeScale": false,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpbj_4fij",
+          "type": "last_action",
+          "scale": 1,
+          "offset": 0,
+          "clip": [
+            -100,
+            100
+          ],
+          "clipBeforeScale": false,
+          "historyLength": 2,
+          "historyOrder": "newest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpbj_8kes",
+          "type": "phase_clock",
+          "scale": 1,
+          "offset": 0,
+          "clip": [
+            -100,
+            100
+          ],
+          "clipBeforeScale": false,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {
+            "mode": "oneshot_trigger",
+            "period": 2,
+            "phaseMultiplier": 3.141592653589793,
+            "harmonics": [
+              1,
+              0.5,
+              0.25
+            ]
+          }
+        }
+      ],
+      "jointMappings": [
+        {
+          "policyIndex": 0,
+          "policyJointName": "FL_hip_joint",
+          "robotJointName": "FL_hip_joint",
+          "defaultPos": 0,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 1,
+          "policyJointName": "FL_thigh_joint",
+          "robotJointName": "FL_thigh_joint",
+          "defaultPos": 0.8,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 2,
+          "policyJointName": "FL_calf_joint",
+          "robotJointName": "FL_calf_joint",
+          "defaultPos": -1.5,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 45.43
+        },
+        {
+          "policyIndex": 3,
+          "policyJointName": "FR_hip_joint",
+          "robotJointName": "FR_hip_joint",
+          "defaultPos": 0,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 4,
+          "policyJointName": "FR_thigh_joint",
+          "robotJointName": "FR_thigh_joint",
+          "defaultPos": 0.8,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 5,
+          "policyJointName": "FR_calf_joint",
+          "robotJointName": "FR_calf_joint",
+          "defaultPos": -1.5,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 45.43
+        },
+        {
+          "policyIndex": 6,
+          "policyJointName": "RL_hip_joint",
+          "robotJointName": "RL_hip_joint",
+          "defaultPos": 0,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 7,
+          "policyJointName": "RL_thigh_joint",
+          "robotJointName": "RL_thigh_joint",
+          "defaultPos": 1,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 8,
+          "policyJointName": "RL_calf_joint",
+          "robotJointName": "RL_calf_joint",
+          "defaultPos": -1.5,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 45.43
+        },
+        {
+          "policyIndex": 9,
+          "policyJointName": "RR_hip_joint",
+          "robotJointName": "RR_hip_joint",
+          "defaultPos": 0,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 10,
+          "policyJointName": "RR_thigh_joint",
+          "robotJointName": "RR_thigh_joint",
+          "defaultPos": 1,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 23.7
+        },
+        {
+          "policyIndex": 11,
+          "policyJointName": "RR_calf_joint",
+          "robotJointName": "RR_calf_joint",
+          "defaultPos": -1.5,
+          "actionScale": 0.5,
+          "actionOffset": 0,
+          "kp": 40,
+          "kd": 1,
+          "effortLimit": 45.43
+        }
+      ]
+    }
+  ],
+  "obstacles": []
+}

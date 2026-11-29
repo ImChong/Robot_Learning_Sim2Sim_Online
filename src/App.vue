@@ -25,6 +25,27 @@
           <span class="brand-tagline">人形机器人强化学习在线推理</span>
         </h1>
         <nav class="header-right" :aria-label="headerText.siteNav">
+          <div class="header-mode-switch" role="group" :aria-label="headerText.workspaceMode">
+            <button
+              type="button"
+              :class="['header-action header-mode-btn', { active: appMode === 'demo' }]"
+              :aria-current="appMode === 'demo' ? 'page' : undefined"
+              data-test="nav-mode-demo"
+              @click="setAppMode('demo')"
+            >
+              {{ headerText.modeDemos }}
+            </button>
+            <button
+              type="button"
+              :class="['header-action header-mode-btn', { active: appMode === 'playground' }]"
+              :aria-current="appMode === 'playground' ? 'page' : undefined"
+              data-test="nav-mode-playground"
+              @click="setAppMode('playground')"
+            >
+              <i class="ph ph-sliders" aria-hidden="true"></i>
+              <span>{{ headerText.modePlayground }}</span>
+            </button>
+          </div>
           <a
             v-if="showExternalSourceLinks"
             href="https://github.com/ImChong/Robot_Learning_Sim2Sim_Online"
@@ -79,16 +100,19 @@
     </header>
 
     <v-main class="app-main">
-      <Demo :visual-theme="currentThemeName" :language="currentLanguage" />
+      <Demo v-if="appMode === 'demo'" :visual-theme="currentThemeName" :language="currentLanguage" />
+      <CustomPlayground v-else :visual-theme="currentThemeName" :language="currentLanguage" />
     </v-main>
   </v-app>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import Demo from '@/views/Demo.vue'
 import { showExternalSourceLinks } from '@/config/siteLinks'
+
+const CustomPlayground = defineAsyncComponent(() => import('@/views/CustomPlayground.vue'))
 import {
   applyDocumentTheme,
   getStoredThemeMode,
@@ -100,6 +124,9 @@ const headerTranslations = {
   en: {
     skipToControls: 'Skip to controls',
     siteNav: 'Site',
+    workspaceMode: 'Workspace mode',
+    modeDemos: 'Built-in Demos',
+    modePlayground: 'Custom Playground',
     theme: 'Theme',
     themeDark: 'Dark',
     themeLight: 'Light',
@@ -109,6 +136,9 @@ const headerTranslations = {
   zh: {
     skipToControls: '跳到控制面板',
     siteNav: '站点',
+    workspaceMode: '工作区模式',
+    modeDemos: '内置演示',
+    modePlayground: '自定义 Playground',
     theme: '主题',
     themeDark: '深色',
     themeLight: '浅色',
@@ -127,6 +157,30 @@ applyDocumentTheme(initialTheme)
 const languageStorageKey = 'rl-sim2sim-demo-language'
 const currentThemeName = computed(() => theme.global.name.value)
 const currentLanguage = ref('en')
+const appMode = ref(resolveInitialMode())
+
+function resolveInitialMode() {
+  if (typeof window === 'undefined') return 'demo'
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('mode') === 'playground' || window.location.hash === '#/playground') {
+    return 'playground'
+  }
+  return 'demo'
+}
+
+function setAppMode(mode) {
+  const next = mode === 'playground' ? 'playground' : 'demo'
+  appMode.value = next
+  if (typeof window !== 'undefined' && window.history?.replaceState) {
+    const url = new URL(window.location.href)
+    if (next === 'playground') {
+      url.searchParams.set('mode', 'playground')
+    } else {
+      url.searchParams.delete('mode')
+    }
+    window.history.replaceState(null, '', url.toString())
+  }
+}
 const headerText = computed(() => headerTranslations[currentLanguage.value] ?? headerTranslations.en)
 const themeOptions = computed(() => [
   { value: 'dark', title: headerText.value.themeDark, icon: 'ph-moon' },
@@ -168,7 +222,10 @@ function onSystemColorSchemeChange() {
 
 function focusControlsPanel() {
   // 面板是 fixed 定位的浮层，跳转锚点不会移动焦点，这里手动聚焦。
-  requestAnimationFrame(() => document.getElementById('controls-panel')?.focus())
+  requestAnimationFrame(() => (
+    document.getElementById('playground-controls-panel')
+    ?? document.getElementById('controls-panel')
+  )?.focus())
 }
 
 function setLanguage(language) {
@@ -485,6 +542,29 @@ button:focus-visible,
   border-color: var(--border-strong);
 }
 
+.header-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-alt);
+}
+
+.header-mode-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 0.8125rem;
+}
+
+.header-mode-btn.active {
+  background: var(--surface-strong);
+  color: var(--accent);
+  border-color: var(--border-strong);
+}
+
 .theme-toggle {
   padding: 0;
   width: 32px;
@@ -542,6 +622,11 @@ button:focus-visible,
 
   .header-action {
     padding: 0 8px;
+  }
+
+  .header-mode-btn {
+    padding: 0 6px;
+    font-size: 0.75rem;
   }
 
   .github-link-text {
