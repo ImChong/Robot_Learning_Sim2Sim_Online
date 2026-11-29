@@ -1,0 +1,505 @@
+{
+  "format": "sim2sim-playground-config-v1",
+  "version": 1,
+  "metadata": {
+    "name": "Custom Sim2Sim Workspace",
+    "updatedAt": "2026-11-29T15:57:18.685Z",
+    "exportedAt": "2026-11-29T15:57:18.688Z"
+  },
+  "fileManifest": {
+    "robotEntry": "urdf/berkeley_humanoid_lite_biped.urdf",
+    "robotFiles": [],
+    "policyOnnxFiles": [
+      {
+        "policyId": "pol_berkeley_50hz",
+        "name": "Berkeley Biped 50Hz (policy_biped_50hz)",
+        "onnxFileName": "policy_biped_50hz.onnx"
+      },
+      {
+        "policyId": "pol_berkeley_25hz",
+        "name": "Berkeley Biped 25Hz (policy_biped_25hz_a)",
+        "onnxFileName": "policy_biped_25hz_a.onnx"
+      }
+    ],
+    "sceneMeshFiles": []
+  },
+  "robot": {
+    "entryPath": "urdf/berkeley_humanoid_lite_biped.urdf",
+    "floatingBase": true,
+    "rootPos": [
+      0,
+      0,
+      0
+    ],
+    "enableSelfCollision": false,
+    "skipUnsupportedMeshes": false,
+    "autoInjectActuators": true,
+    "defaultArmature": 0.01,
+    "defaultDamping": 0.05,
+    "defaultFrictionLoss": 0
+  },
+  "sim": {
+    "timestep": 0.0025,
+    "decimation": 8,
+    "integrator": "implicitfast",
+    "cameraFollow": true,
+    "renderScale": 1.5,
+    "reflectionQuality": 2,
+    "autoRepeatPhase": false
+  },
+  "commands": {
+    "vx": 0,
+    "vy": 0,
+    "yawRate": 0,
+    "vxLimits": [
+      -1.5,
+      2
+    ],
+    "vyLimits": [
+      -1,
+      1
+    ],
+    "yawLimits": [
+      -2,
+      2
+    ]
+  },
+  "activePolicyId": "pol_berkeley_50hz",
+  "policies": [
+    {
+      "id": "pol_berkeley_50hz",
+      "name": "Berkeley Biped 50Hz (policy_biped_50hz)",
+      "onnxFileName": "policy_biped_50hz.onnx",
+      "inputTensorName": "obs",
+      "outputTensorName": "actions",
+      "extraInputBindings": {},
+      "controlMode": "target_position_pd",
+      "useMujocoPositionActuator": false,
+      "actionClip": 10,
+      "globalHistoryLength": 1,
+      "globalHistoryOrder": "oldest_first",
+      "globalObsClip": null,
+      "switchResetRule": "keep_last_action",
+      "obsTerms": [
+        {
+          "id": "term_mx20vpb1_4v8j",
+          "type": "velocity_command",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb1_t91t",
+          "type": "base_ang_vel",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb1_b2a4",
+          "type": "projected_gravity",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb1_dkyu",
+          "type": "joint_pos_rel",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb1_qgw0",
+          "type": "joint_vel",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb1_dgl2",
+          "type": "last_action",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        }
+      ],
+      "jointMappings": [
+        {
+          "policyIndex": 0,
+          "policyJointName": "leg_left_hip_roll_joint",
+          "robotJointName": "leg_left_hip_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 1,
+          "policyJointName": "leg_left_hip_yaw_joint",
+          "robotJointName": "leg_left_hip_yaw_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 2,
+          "policyJointName": "leg_left_hip_pitch_joint",
+          "robotJointName": "leg_left_hip_pitch_joint",
+          "defaultPos": -0.2,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 3,
+          "policyJointName": "leg_left_knee_pitch_joint",
+          "robotJointName": "leg_left_knee_pitch_joint",
+          "defaultPos": 0.4,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 4,
+          "policyJointName": "leg_left_ankle_pitch_joint",
+          "robotJointName": "leg_left_ankle_pitch_joint",
+          "defaultPos": -0.3,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 5,
+          "policyJointName": "leg_left_ankle_roll_joint",
+          "robotJointName": "leg_left_ankle_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 6,
+          "policyJointName": "leg_right_hip_roll_joint",
+          "robotJointName": "leg_right_hip_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 7,
+          "policyJointName": "leg_right_hip_yaw_joint",
+          "robotJointName": "leg_right_hip_yaw_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 8,
+          "policyJointName": "leg_right_hip_pitch_joint",
+          "robotJointName": "leg_right_hip_pitch_joint",
+          "defaultPos": -0.2,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 9,
+          "policyJointName": "leg_right_knee_pitch_joint",
+          "robotJointName": "leg_right_knee_pitch_joint",
+          "defaultPos": 0.4,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 10,
+          "policyJointName": "leg_right_ankle_pitch_joint",
+          "robotJointName": "leg_right_ankle_pitch_joint",
+          "defaultPos": -0.3,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        },
+        {
+          "policyIndex": 11,
+          "policyJointName": "leg_right_ankle_roll_joint",
+          "robotJointName": "leg_right_ankle_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 5
+        }
+      ]
+    },
+    {
+      "id": "pol_berkeley_25hz",
+      "name": "Berkeley Biped 25Hz (policy_biped_25hz_a)",
+      "onnxFileName": "policy_biped_25hz_a.onnx",
+      "inputTensorName": "obs",
+      "outputTensorName": "actions",
+      "extraInputBindings": {},
+      "controlMode": "target_position_pd",
+      "useMujocoPositionActuator": false,
+      "actionClip": 10,
+      "globalHistoryLength": 1,
+      "globalHistoryOrder": "oldest_first",
+      "globalObsClip": null,
+      "switchResetRule": "keep_last_action",
+      "obsTerms": [
+        {
+          "id": "term_mx20vpb2_kggl",
+          "type": "velocity_command",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb2_nr2a",
+          "type": "base_ang_vel",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb2_ifoy",
+          "type": "projected_gravity",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb2_d433",
+          "type": "joint_pos_rel",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb2_kauf",
+          "type": "joint_vel",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        },
+        {
+          "id": "term_mx20vpb2_v008",
+          "type": "last_action",
+          "scale": 1,
+          "offset": 0,
+          "clip": null,
+          "clipBeforeScale": true,
+          "historyLength": 1,
+          "historyOrder": "oldest_first",
+          "params": {}
+        }
+      ],
+      "jointMappings": [
+        {
+          "policyIndex": 0,
+          "policyJointName": "leg_left_hip_roll_joint",
+          "robotJointName": "leg_left_hip_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 1,
+          "policyJointName": "leg_left_hip_yaw_joint",
+          "robotJointName": "leg_left_hip_yaw_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 2,
+          "policyJointName": "leg_left_hip_pitch_joint",
+          "robotJointName": "leg_left_hip_pitch_joint",
+          "defaultPos": -0.2,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 3,
+          "policyJointName": "leg_left_knee_pitch_joint",
+          "robotJointName": "leg_left_knee_pitch_joint",
+          "defaultPos": 0.4,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 4,
+          "policyJointName": "leg_left_ankle_pitch_joint",
+          "robotJointName": "leg_left_ankle_pitch_joint",
+          "defaultPos": -0.3,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 5,
+          "policyJointName": "leg_left_ankle_roll_joint",
+          "robotJointName": "leg_left_ankle_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 6,
+          "policyJointName": "leg_right_hip_roll_joint",
+          "robotJointName": "leg_right_hip_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 7,
+          "policyJointName": "leg_right_hip_yaw_joint",
+          "robotJointName": "leg_right_hip_yaw_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 8,
+          "policyJointName": "leg_right_hip_pitch_joint",
+          "robotJointName": "leg_right_hip_pitch_joint",
+          "defaultPos": -0.2,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 9,
+          "policyJointName": "leg_right_knee_pitch_joint",
+          "robotJointName": "leg_right_knee_pitch_joint",
+          "defaultPos": 0.4,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 10,
+          "policyJointName": "leg_right_ankle_pitch_joint",
+          "robotJointName": "leg_right_ankle_pitch_joint",
+          "defaultPos": -0.3,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        },
+        {
+          "policyIndex": 11,
+          "policyJointName": "leg_right_ankle_roll_joint",
+          "robotJointName": "leg_right_ankle_roll_joint",
+          "defaultPos": 0,
+          "actionScale": 0.25,
+          "actionOffset": 0,
+          "kp": 20,
+          "kd": 2,
+          "effortLimit": 6
+        }
+      ]
+    }
+  ],
+  "obstacles": []
+}
