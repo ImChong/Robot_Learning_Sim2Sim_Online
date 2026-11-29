@@ -580,6 +580,8 @@
                 {{ t.motionUploadHelpInstructions }}
                 <br>
                 {{ t.motionUploadHelpDetails }}
+                <br>
+                {{ t.motionUploadRetargetHelp }}
               </span>
             </div>
             <v-alert
@@ -769,6 +771,7 @@
 </template>
 
 <script>
+import { toTrackingMotion } from '@/simulation/retargetMotion.js';
 import { markRaw } from 'vue';
 import ModelIOFlowchart from '@/components/ModelIOFlowchart.vue';
 import AmpMobileJoystick from '@/components/AmpMobileJoystick.vue';
@@ -868,6 +871,7 @@ const translations = {
     motionUploadHelpLink: 'readme',
     motionUploadHelpInstructions: ' to learn how to create motion JSON files from GMR.',
     motionUploadHelpDetails: 'Each file should be a single clip (same schema as motions/default.json). File name becomes the motion name (prefixed with [new]). Duplicate names are ignored.',
+    motionUploadRetargetHelp: 'You can also upload Robot Retarget Online JSON for G1 directly. Joint names must match the active tracking policy.',
     cameraFollow: 'Camera follow',
     velocityX: 'Velocity X',
     velocityY: 'Velocity Y',
@@ -1024,6 +1028,7 @@ const translations = {
     motionUploadHelpLink: 'readme',
     motionUploadHelpInstructions: ' 了解如何从 GMR 创建动作 JSON 文件。',
     motionUploadHelpDetails: '每个文件应只包含一个片段（结构与 motions/default.json 一致）。文件名会作为动作名称（自动添加 [new] 前缀），重复名称会被忽略。',
+    motionUploadRetargetHelp: '也可以直接导入 Robot Retarget Online 导出的 G1 JSON。关节名称须与当前跟踪策略匹配。',
     cameraFollow: '相机跟随',
     velocityX: 'X 方向速度',
     velocityY: 'Y 方向速度',
@@ -3129,9 +3134,19 @@ export default {
     addMotions(motions, options = {}) {
       const tracking = this.demo?.policyRunner?.tracking ?? null;
       if (!tracking) {
-        return { added: [], skipped: [], invalid: [] };
+        return { added: [], skipped: [], invalid: Object.keys(motions) };
       }
-      return tracking.addMotions(motions, options);
+      const stepSeconds = this.demo.timestep * this.demo.decimation;
+      const compatible = Object.create(null);
+      const invalid = [];
+      for (const [name, clip] of Object.entries(motions)) {
+        const converted = toTrackingMotion(clip, tracking.datasetJointNames, stepSeconds);
+        if (converted) compatible[name] = converted;
+        else invalid.push(name);
+      }
+      const result = tracking.addMotions(compatible, options);
+      result.invalid.push(...invalid);
+      return result;
     },
     requestMotion(name) {
       const tracking = this.demo?.policyRunner?.tracking ?? null;
