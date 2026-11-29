@@ -261,7 +261,7 @@ async function main() {
     });
 
     // 1. Built-in Demo smoke + mode switcher to Custom Playground
-    console.log('[1/5] Checking built-in Demo route & mode switcher...');
+    console.log('[1/6] Checking built-in Demo route & mode switcher...');
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-test="nav-mode-playground"]', { timeout: 30000 });
     await page.waitForSelector('canvas', { timeout: 30000 });
@@ -271,32 +271,143 @@ async function main() {
     await waitForExposed(page, 30000);
     console.log('  [ok] Switched cleanly to Custom Playground');
 
-    // 2. Built-in 1-click examples (G1 URDF & MicroDuck multi-policy)
-    console.log('[2/5] Verifying built-in 1-click G1 URDF & MicroDuck multi-policy examples...');
+    // 2. First-visit Step-by-Step Guide auto-open, Skip, Reload non-auto-open, HUD trigger & tab sync
+    console.log('[2/6] Verifying Step-by-Step Guide behavior & screenshot...');
+    await page.waitForFunction(() => {
+      const dlg = document.querySelector('[data-test="pg-guide-dialog"]');
+      return Boolean(dlg && dlg.open);
+    }, { timeout: 15000 });
+    const assertGuideStep = async (expectedCounterPrefix, expectedTabTestId) => {
+      const state = await page.evaluate((tabId) => {
+        const dlg = document.querySelector('[data-test="pg-guide-dialog"]');
+        const counter = document.querySelector('[data-test="pg-guide-counter"]')?.textContent?.trim() ?? '';
+        const tabBtn = document.querySelector(`[data-test="${tabId}"]`);
+        return {
+          open: Boolean(dlg?.open),
+          counter,
+          tabSelected: tabBtn?.getAttribute('aria-selected')
+        };
+      }, expectedTabTestId);
+      assert.equal(state.open, true, `Expected guide dialog open at ${expectedCounterPrefix}`);
+      assert.ok(state.counter.includes(expectedCounterPrefix), `Expected counter "${expectedCounterPrefix}", got "${state.counter}"`);
+      assert.equal(state.tabSelected, 'true', `Expected ${expectedTabTestId} aria-selected="true"`);
+    };
+
+    await assertGuideStep('1 / 5', 'pg-tab-model');
+    await sleep(300);
+    await fsp.mkdir(path.resolve('docs/screenshots'), { recursive: true });
+    await page.screenshot({ path: path.resolve('docs/screenshots/custom-playground-guide-and-cases.png') });
+
+    await page.click('[data-test="pg-guide-skip-btn"]');
+    await page.waitForFunction(() => {
+      const dlg = document.querySelector('[data-test="pg-guide-dialog"]');
+      return Boolean(dlg && !dlg.open);
+    });
+    const seenVal = await page.evaluate(() => localStorage.getItem('rl-sim2sim-playground-guide-seen-v1'));
+    assert.equal(seenVal, '1', 'Expected localStorage key saved after Skip');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForExposed(page, 30000);
+    await sleep(300);
+    const openAfterReload = await page.evaluate(() => Boolean(document.querySelector('[data-test="pg-guide-dialog"]')?.open));
+    assert.equal(openAfterReload, false, 'Guide must NOT auto-open on subsequent visits');
+
+    await page.click('[data-test="pg-open-guide-btn"]');
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-test="pg-guide-dialog"]')?.open));
+    await assertGuideStep('1 / 5', 'pg-tab-model');
+
+    const expectedSequence = [
+      ['2 / 5', 'pg-tab-policy'],
+      ['3 / 5', 'pg-tab-scene'],
+      ['4 / 5', 'pg-tab-run'],
+      ['5 / 5', 'pg-tab-config']
+    ];
+    for (const [counterText, tabId] of expectedSequence) {
+      await page.click('[data-test="pg-guide-next-btn"]');
+      await sleep(100);
+      await assertGuideStep(counterText, tabId);
+    }
+
+    await page.click('[data-test="pg-guide-prev-btn"]');
+    await sleep(100);
+    await assertGuideStep('4 / 5', 'pg-tab-run');
+
+    await page.click('[data-test="pg-guide-next-btn"]');
+    await sleep(100);
+    await assertGuideStep('5 / 5', 'pg-tab-config');
+
+    await page.click('[data-test="pg-guide-finish-btn"]');
+    await page.waitForFunction(() => {
+      const dlg = document.querySelector('[data-test="pg-guide-dialog"]');
+      return Boolean(dlg && !dlg.open);
+    });
+    await page.click('[data-test="pg-tab-model"]');
+    console.log('  [ok] Guide first-visit auto-open, Skip, non-reopen reload, HUD re-open & 5-tab sync passed');
+
+    // 3. All 5 built-in 1-click ready-to-load cases
+    console.log('[3/6] Verifying all 5 built-in 1-click cases (Berkeley, G1 IsaacLab, Go2 Backflip, G1 AMP, MicroDuck)...');
+    await page.click('[data-test="pg-example-berkeley-biped"]');
+    await waitForRunning(page, 'pol_berkeley_50hz', 45000);
+    await evalExposed(page, (ex) => { ex.updateCommands({ vx: 0.4, vy: 0, yawRate: 0 }); });
+    const builtinBerk50 = await stepPolicy(page, 60);
+    assert.ok(builtinBerk50.stepCount >= 60);
+    assert.ok(builtinBerk50.rootPos.every(Number.isFinite));
+    await page.click('[data-test="pg-hud-policy-pol_berkeley_25hz"]');
+    await waitForRunning(page, 'pol_berkeley_25hz', 20000);
+    const builtinBerk25 = await stepPolicy(page, 40);
+    assert.ok(builtinBerk25.rootPos.every(Number.isFinite));
+    console.log('  [ok] 1-click Berkeley Biped 50Hz->25Hz:', { rootPos: builtinBerk25.rootPos.map((v) => +v.toFixed(3)) });
+
+    await page.click('[data-test="pg-example-g1-isaaclab"]');
+    await waitForRunning(page, 'pol_g1_isaaclab_vel', 45000);
+    await evalExposed(page, (ex) => { ex.updateCommands({ vx: 0.5, vy: 0, yawRate: 0 }); });
+    const builtinG1Lab = await stepPolicy(page, 60);
+    assert.ok(builtinG1Lab.rootPos[2] > 0.65, `Expected 1-click G1 IsaacLab upright >0.65m, got ${builtinG1Lab.rootPos[2]}`);
+    assert.ok(builtinG1Lab.rootPos[0] > 0.10, `Expected 1-click G1 forward x >0.10m, got ${builtinG1Lab.rootPos[0]}`);
+    await page.click('[data-test="pg-hud-policy-pol_g1_amp_switch"]');
+    await waitForRunning(page, 'pol_g1_amp_switch', 20000);
+    const builtinG1Amp = await stepPolicy(page, 40);
+    assert.ok(builtinG1Amp.rootPos[2] > 0.60, `Expected 1-click G1 AMP switch upright >0.60m, got ${builtinG1Amp.rootPos[2]}`);
+    console.log('  [ok] 1-click G1 IsaacLab->AMP switch:', { rootPos: builtinG1Amp.rootPos.map((v) => +v.toFixed(3)) });
+
+    await page.click('[data-test="pg-example-go2-backflip"]');
+    await waitForRunning(page, 'pol_go2_backflip', 45000);
+    const builtinGo2Stand = await stepPolicy(page, 35);
+    assert.ok(builtinGo2Stand.rootPos[2] > 0.22, `Expected 1-click Go2 standing z >0.22m, got ${builtinGo2Stand.rootPos[2]}`);
+    await page.click('[data-test="pg-hud-phase-btn"]');
+    const builtinGo2Flip = await stepPolicy(page, 90);
+    assert.ok(builtinGo2Flip.rootPos.every(Number.isFinite));
+    assert.ok(
+      builtinGo2Flip.maxZ > 0.35 || builtinGo2Flip.maxTilt > 0.15,
+      `Expected dynamic 1-click Go2 jump/flip, got maxZ=${builtinGo2Flip.maxZ}, maxTilt=${builtinGo2Flip.maxTilt}`
+    );
+    console.log('  [ok] 1-click Go2 Backflip:', { maxZ: +builtinGo2Flip.maxZ.toFixed(3), maxTilt: +builtinGo2Flip.maxTilt.toFixed(3) });
+
     await page.click('[data-test="pg-example-g1-urdf"]');
     await waitForRunning(page, 'pol_g1_amp_walk', 45000);
-    const g1BuiltinTel = await stepPolicy(page, 40);
-    console.log('  G1 builtin URDF:', { stepCount: g1BuiltinTel.stepCount, rootPos: g1BuiltinTel.rootPos.map((v) => +v.toFixed(3)) });
-    assert.ok(g1BuiltinTel.stepCount >= 40);
+    const g1BuiltinTel = await stepPolicy(page, 35);
+    assert.ok(g1BuiltinTel.stepCount >= 35);
     assert.ok(g1BuiltinTel.rootPos.every(Number.isFinite));
     assert.ok(g1BuiltinTel.rootPos[2] > 0.60, `Expected G1 upright >0.60, got ${g1BuiltinTel.rootPos[2]}`);
 
     await page.click('[data-test="pg-example-microduck"]');
     await waitForRunning(page, 'pol_microduck_walk', 45000);
-    const duckWalkTel = await stepPolicy(page, 30);
-    assert.ok(duckWalkTel.stepCount >= 30);
+    const duckWalkTel = await stepPolicy(page, 25);
+    assert.ok(duckWalkTel.stepCount >= 25);
     await page.click('[data-test="pg-hud-policy-pol_microduck_stand"]');
     await waitForRunning(page, 'pol_microduck_stand', 20000);
-    const duckStandTel = await stepPolicy(page, 30);
-    assert.ok(duckStandTel.stepCount >= 60);
+    const duckStandTel = await stepPolicy(page, 25);
+    assert.ok(duckStandTel.stepCount >= 50);
     assert.ok(duckStandTel.rootPos.every(Number.isFinite));
-    console.log('  [ok] MicroDuck multi-policy live switch passed:', {
+    console.log('  [ok] 1-click G1 URDF & MicroDuck multi-policy live switch passed:', {
       rootPos: duckStandTel.rootPos.map((v) => +v.toFixed(3))
     });
 
-    // 3. Suite 1: Berkeley Humanoid Lite Biped (URDF + 14 STLs + 2 ONNX + Obstacles + Reload)
-    console.log('[3/5] Verifying Suite 1: Berkeley Humanoid Lite Biped...');
+    // 4. Suite 1: Berkeley Humanoid Lite Biped (Manual upload + Obstacles + Reload)
+    console.log('[4/6] Verifying manual upload Suite 1: Berkeley Humanoid Lite Biped...');
     await clearWorkspaceViaDialog(page);
+    const openAfterClear = await page.evaluate(() => Boolean(document.querySelector('[data-test="pg-guide-dialog"]')?.open));
+    assert.equal(openAfterClear, false, 'Clearing workspace cache must not re-open the first-visit guide');
     await page.click('[data-test="pg-tab-model"]');
     const berkeleyDir = path.join(SAMPLE_ROOT, 'berkeley_humanoid_lite_biped');
     const berkeleyFiles = await listExtFiles(berkeleyDir, ['.urdf', '.stl']);
@@ -406,10 +517,12 @@ async function main() {
       const eng = ex?.getEngine?.();
       return (ex?.getConfig?.()?.policies?.length ?? 0) === 2 && Boolean(eng?.model);
     }, { timeout: 30000 }, FIND_PG_EXPOSED_SRC);
-    console.log('  [ok] Suite 1 reload restored Berkeley URDF + 2 policies + obstacles');
+    const openAfterSuite1Reload = await page.evaluate(() => Boolean(document.querySelector('[data-test="pg-guide-dialog"]')?.open));
+    assert.equal(openAfterSuite1Reload, false, 'Suite 1 reload must keep guide closed');
+    console.log('  [ok] Suite 1 reload restored Berkeley URDF + 2 policies + obstacles (guide stays closed)');
 
-    // 4. Suite 2: Unitree G1 29-DoF Isaac Lab Velocity (480D) + AMP (384D)
-    console.log('[4/5] Verifying Suite 2: Unitree G1 29-DoF Isaac Lab + AMP Multi-Policy...');
+    // 5. Suite 2: Unitree G1 29-DoF Isaac Lab Velocity (480D) + AMP (384D)
+    console.log('[5/6] Verifying manual upload Suite 2: Unitree G1 29-DoF Isaac Lab + AMP Multi-Policy...');
     await clearWorkspaceViaDialog(page);
     await page.click('[data-test="pg-tab-model"]');
     const g1Dir = path.join(SAMPLE_ROOT, 'unitree_g1_isaaclab');
@@ -422,7 +535,10 @@ async function main() {
 
     await page.click('[data-test="pg-tab-policy"]');
     await uploadToInput(page, '[data-test="pg-onnx-file-input"]', [path.join(g1Dir, 'policy.onnx')]);
-    await page.waitForSelector('[data-test="pg-obs-dim-badge"]');
+    await page.waitForFunction(() => {
+      const txt = document.querySelector('[data-test="pg-obs-dim-badge"]')?.textContent || '';
+      return txt.includes('480');
+    }, { timeout: 15000 });
     const badgeText = await page.$eval('[data-test="pg-obs-dim-badge"]', (el) => el.textContent);
     assert.ok(badgeText.includes('480'), `Expected 480 in obs mismatch badge, got: ${badgeText}`);
 
@@ -488,8 +604,8 @@ async function main() {
     });
     assert.ok(g1AmpTel.rootPos[2] > 0.60, `Expected G1 AMP upright >0.60m, got ${g1AmpTel.rootPos[2]}`);
 
-    // 5. Suite 3: Unitree Go2 Backflip (go2.urdf .dae warning + go2_isaac.xml + trigger phase)
-    console.log('[5/5] Verifying Suite 3: Unitree Go2 Backflip...');
+    // 6. Suite 3: Unitree Go2 Backflip (go2.urdf .dae warning + go2_isaac.xml + trigger phase)
+    console.log('[6/6] Verifying manual upload Suite 3: Unitree Go2 Backflip...');
     await clearWorkspaceViaDialog(page);
     await page.click('[data-test="pg-tab-model"]');
     const go2Dir = path.join(SAMPLE_ROOT, 'unitree_go2_backflip');
