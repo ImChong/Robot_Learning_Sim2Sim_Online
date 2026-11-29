@@ -12,8 +12,8 @@
 
 Run and visualize robot policies directly in your browser with **MuJoCo WASM + ONNX Runtime** — no backend required.
 
-- **Custom Playground（自定义 Sim2Sim 策略试验场）：** 切换到顶栏 **Custom Playground**（或访问 `?mode=playground`），即可直接在纯浏览器内上传自己的 **URDF / MJCF** 机器人与 Mesh、导入 **ONNX** 策略、可视化拼装 Observation 与 PD 关节映射、实时增删与 Gizmo 编辑 3D 障碍物，以及热切换多策略。详见 [Custom Playground 使用指南](docs/custom-playground.md)。
-- **Custom Playground (Bring your own robot & ONNX policy):** Switch to **Custom Playground** in the header (or visit `?mode=playground`) to load custom **URDF / MJCF** models with meshes, inspect **ONNX** graphs, visually compose observations and PD joint mappings, edit 3D obstacles live, and hot-switch multiple policies in-browser. See [Custom Playground Guide](docs/custom-playground.md).
+- **Custom Playground（自定义 Sim2Sim 策略试验场）：** 切换到顶栏 **Custom Playground**（或访问 `?mode=playground`），内置 **5 组一键加载的开源验证案例**（Berkeley Humanoid Lite Biped、Unitree G1 Isaac Lab + AMP、Go2 Backflip、G1 AMP URDF、MicroDuck）与**首次分步引导 / Step-by-Step Guide**（首次打开自动展示、可跳过或随时从左上角 HUD 按钮重开），并支持在纯浏览器内上传 **URDF / MJCF**、**ONNX**、拼装 Observation 与实时编辑 3D 障碍物。详见 [Custom Playground 使用指南](docs/custom-playground.md)。
+- **Custom Playground (Bring your own robot & ONNX policy):** Switch to **Custom Playground** in the header (or visit `?mode=playground`) to 1-click launch **5 verified open-source cases** (Berkeley Biped, Unitree G1 Isaac Lab + AMP, Go2 Backflip, G1 AMP URDF, MicroDuck) with a **first-visit Step-by-Step Guide** (skippable & reopenable anytime from the HUD), or upload custom **URDF / MJCF** + **ONNX** models, compose observations visually, edit 3D obstacles live, and hot-switch policies in-browser. See [Custom Playground Guide](docs/custom-playground.md).
 - **导入 G1 动作：** 从 [Robot Retarget Online](https://github.com/ImChong/Robot_Retarget_Online) 导出 JSON，在 G1 Tracking 的「自定义动作」上传。浏览器按关节名对齐，按当前策略步长重采样。原有 Motion JSON 同样支持。
 - **Import G1 motion:** Export JSON from Robot Retarget Online and upload it under **Customized motions** in G1 Tracking. Import matches joint names and resamples at the active policy step. Existing motion JSON files still work.
 

@@ -1,17 +1,28 @@
 # Custom Sim2Sim / Policy Playground 使用指南
 
-**Custom Playground**（对应 GitHub Issue [#181](https://github.com/ImChong/Robot_Learning_Sim2Sim_Online/issues/181)）为仓库新增了通用、纯浏览器的机器人策略试验场：无需后端上传或重新构建代码，直接在本地浏览器内上传自己的机器人模型（**URDF** 或 **MJCF**）、**ONNX** 策略与自定义场景障碍物，可视化编排 Observation、配置 PD 关节映射、热切换多策略并在实时仿真中编辑 3D 场景。
+**Custom Playground**（对应 GitHub Issue [#181](https://github.com/ImChong/Robot_Learning_Sim2Sim_Online/issues/181)）为仓库新增了通用、纯浏览器的机器人策略试验场：无需后端上传或重新构建代码，既可在 **Model / 模型** 页一键加载已通过验证的 5 组开源策略与模型案例，也可以直接在本地浏览器内上传自己的机器人模型（**URDF** 或 **MJCF**）、**ONNX** 策略与自定义场景障碍物，可视化编排 Observation、配置 PD 关节映射、热切换多策略并在实时仿真中编辑 3D 场景。
 
 - 入口方式：点击顶部导航栏 **Custom Playground / 自定义 Playground**，或直接访问 `?mode=playground`（或 `#/playground`）。
 - 隐私与算力：全部文件解析、MuJoCo WASM 物理仿真、Three.js 渲染及 ONNX Runtime Web 推理均完全在本地浏览器内运行，不会上传至任何服务器。
+- 首次分步引导（Step-by-Step Guide）：第一次访问 Custom Playground 时，页面左下角会自动弹出 5 步交互式使用引导，并与右侧 Playground Inspector 面板（Model → Policies & I/O → Scene → Run → Config）实时联动；用户可选择 **下一步（Next）/ 上一步（Previous）** 逐项上手或点击 **跳过（Skip）**。首次关闭后再次打开界面将不再自动弹出，之后可随时点击左上角 HUD 的 **使用引导 / Step-by-Step Guide** 按钮重新打开。
+
+![Custom Playground 首次打开分步引导与 5 组一键案例预览](screenshots/custom-playground-guide-and-cases.png)
 
 ---
 
 ## 核心特性与页面预览
 
-### 1. 双格式模型解析（URDF / MJCF + 诊断）
+### 1. 一键加载开源验证案例 & 双格式模型解析（URDF / MJCF + 诊断）
 
-支持多文件选择、目录选择（`webkitdirectory`）或直接上传 `.zip` 压缩包，同时兼容相对路径、`package://` 与按文件名回退匹配网格资源；对 URDF 零惯量连杆自动做最小正定归一化与惯量旋转对齐（`balanceinertia="true"`），对 MJCF 内联 `<include>` 及多个 `<default>/<sensor>` 区块；遇到 `.dae`/`.glb` 等 MuJoCo WASM 不支持格式时给出明确诊断与转换提示，并可勾选降级仅渲染碰撞体。
+在 **Model / 模型** 页提供 **Quick Verified Examples (1-Click) / 内置快速示例（一键加载）**，已内置打包 5 组经过端到端物理与渲染验证的开源机器人模型与 ONNX 策略，点击卡片即可在浏览器本地下载并自动解包启动仿真（开源署名与来源见 [`public/examples/playground/ATTRIBUTION.md`](../public/examples/playground/ATTRIBUTION.md)）：
+
+- **Berkeley Humanoid Lite Biped**：[`berkeley_humanoid_lite_biped.zip`](../public/examples/playground/berkeley_humanoid_lite_biped.zip)（URDF 12 DoF + 14 STL + 50Hz / 25Hz 双策略 ONNX）
+- **Unitree G1 29-DoF (Isaac Lab + AMP)**：复用仓库 G1 URDF & STL + [`unitree_g1_isaaclab_policy.onnx`](../public/examples/playground/unitree_g1_isaaclab_policy.onnx) + `model_60000.onnx`（480D Isaac Lab Velocity 与 384D AMP 策略实时热切换）
+- **Unitree Go2 Quadruped Backflip**：[`unitree_go2_backflip.zip`](../public/examples/playground/unitree_go2_backflip.zip)（`go2_isaac.xml` + 16 OBJ + `model_6000_actor.onnx`，按 `Space` 或 HUD 按钮单次触发后空翻）
+- **Unitree G1 29-DoF (AMP URDF)**：仓库内置 G1 29-DoF URDF + 384D AMP 策略
+- **Microduck Biped Multi-Policy**：仓库内置 MicroDuck MJCF + Walk / Stand 双策略切换
+
+除一键案例外，页面同样支持多文件选择、目录选择（`webkitdirectory`）或直接上传 `.zip` 压缩包，同时兼容相对路径、`package://` 与按文件名回退匹配网格资源；对 URDF 零惯量连杆自动做最小正定归一化与惯量旋转对齐（`balanceinertia="true"`），对 MJCF 内联 `<include>` 及多个 `<default>/<sensor>` 区块；遇到 `.dae`/`.glb` 等 MuJoCo WASM 不支持格式时给出明确诊断与转换提示，并可勾选降级仅渲染碰撞体。
 
 ![Berkeley Humanoid Lite Biped URDF 模型上传与解析预览](screenshots/custom-playground-berkeley-urdf.png)
 
@@ -38,21 +49,25 @@
 
 ---
 
-## 基于开源策略的复现验证流程
+## 基于开源策略的一键体验与复现验证流程
 
-仓库内置了一键下载脚本与 5 份经过真机端到端验证的可便携 `.playground.json` 预设（位于 [`public/examples/playground/`](../public/examples/playground/)）：
+仓库内置了 5 组可直接在 **Model** 页一键加载的精选开源案例（模型与策略已打包在 [`public/examples/playground/`](../public/examples/playground/)，开源出处见 [`ATTRIBUTION.md`](../public/examples/playground/ATTRIBUTION.md)），同时保留了完整源码与原始测试资源下载脚本供手动复现：
 
-| 测试套件 | 来源仓库 | 模型格式 | 策略亮点 | 预设配置 |
+| 测试套件 / 一键案例 | 来源仓库 | 模型格式与打包资源 | 策略亮点 | 预设配置 |
 | --- | --- | --- | --- | --- |
 | **G1 AMP URDF (内置示例)** | 本仓库内置 | URDF (29 DoF + 35 STL) | 全局 4 帧历史（384D） | [`g1_amp_urdf.playground.json`](../public/examples/playground/g1_amp_urdf.playground.json) |
 | **MicroDuck Multi-Policy (内置示例)** | `pollen-robotics/microduck_rl` | MJCF (`scene.xml` + `include`) | Walk / Stand 双策略切换，`command_13` | [`microduck_multipolicy.playground.json`](../public/examples/playground/microduck_multipolicy.playground.json) |
-| **Berkeley Humanoid Lite Biped** | `HybridRobotics/Berkeley-Humanoid-Lite` | URDF (12 DoF + 14 STL，含零惯量 IMU 归一化) | 50Hz / 25Hz 双 ONNX 热切换 + 动态球体碰撞 | [`berkeley_humanoid_lite_biped.playground.json`](../public/examples/playground/berkeley_humanoid_lite_biped.playground.json) |
-| **Unitree G1 29-DoF Isaac Lab + AMP** | `unitreerobotics/unitree_rl_lab` | URDF (29 DoF + 35 STL) | 480D Term-major `history=5` + `joint_ids_map` 映射 + 热切换 384D AMP | [`unitree_g1_isaaclab_velocity.playground.json`](../public/examples/playground/unitree_g1_isaaclab_velocity.playground.json) |
-| **Unitree Go2 Backflip** | `Robot-Nav/GO2_backflip` (`PPO-backflip`) | URDF（展示 `.dae` 诊断）+ MJCF (`go2_isaac.xml` + 16 OBJ) | `oneshot_trigger` 相位时钟（`period=2.0`）+ `newest_first` 2 步历史动作（60D） | [`unitree_go2_backflip.playground.json`](../public/examples/playground/unitree_go2_backflip.playground.json) |
+| **Berkeley Humanoid Lite Biped** | `HybridRobotics/Berkeley-Humanoid-Lite` | [`berkeley_humanoid_lite_biped.zip`](../public/examples/playground/berkeley_humanoid_lite_biped.zip) (URDF 12 DoF + 14 STL) | 50Hz / 25Hz 双 ONNX 热切换 + 动态球体碰撞 | [`berkeley_humanoid_lite_biped.playground.json`](../public/examples/playground/berkeley_humanoid_lite_biped.playground.json) |
+| **Unitree G1 29-DoF Isaac Lab + AMP** | `unitreerobotics/unitree_rl_lab` | G1 URDF (29 DoF + 35 STL) + [`unitree_g1_isaaclab_policy.onnx`](../public/examples/playground/unitree_g1_isaaclab_policy.onnx) | 480D Term-major `history=5` + `joint_ids_map` 映射 + 热切换 384D AMP | [`unitree_g1_isaaclab_velocity.playground.json`](../public/examples/playground/unitree_g1_isaaclab_velocity.playground.json) |
+| **Unitree Go2 Backflip** | `Robot-Nav/GO2_backflip` (`PPO-backflip`) | [`unitree_go2_backflip.zip`](../public/examples/playground/unitree_go2_backflip.zip) (`go2_isaac.xml` + 16 OBJ) | `oneshot_trigger` 相位时钟（`period=2.0`）+ `newest_first` 2 步历史动作（60D） | [`unitree_go2_backflip.playground.json`](../public/examples/playground/unitree_go2_backflip.playground.json) |
 
-### 下载开源测试集并手动复现
+### 方式 A：直接一键加载（推荐）
 
-1. 运行下载脚本将 Berkeley、G1 Isaac Lab 与 Go2 Backflip 素材拉取到本地目录 `/tmp/playground-test-assets/`：
+打开 `?mode=playground`，在首次弹出的 **使用引导 / Step-by-Step Guide**（或之后点击左上角 HUD **使用引导** 按钮）跟随指引，直接在右侧 **Model** 页点击 **Quick Verified Examples (1-Click)** 下的任意 5 组案例卡片即可自动加载模型、配置与策略并立即开始仿真；如切换其他模式或后续想重看指引，可点击左上角 **使用引导 / Step-by-Step Guide**。
+
+### 方式 B：下载原始开源测试集手动复现
+
+1. 运行下载脚本将 Berkeley、G1 Isaac Lab 与 Go2 Backflip 原始素材拉取到本地目录 `/tmp/playground-test-assets/`（含可用于测试 `.dae` 报错诊断的 `go2.urdf`）：
 
 ```bash
 node scripts/fetch-playground-samples.mjs
@@ -65,7 +80,7 @@ npm run dev
 # 访问 http://127.0.0.1:3000/?mode=playground
 ```
 
-3. 在 **Model** 页点击 **Upload Files** 上传对应目录的 `.urdf`（或 `.xml`）和所有 `.stl`/`.obj` 文件（也可以先点击 **Quick Built-in Examples** 直接一键体验 `G1 29-DoF URDF + AMP` 或 `Microduck Multi-Policy`）。
+3. 在 **Model** 页点击 **Upload Files** 或 **Upload ZIP** 上传对应目录的 `.urdf`（或 `.xml`）和所有 `.stl`/`.obj` 文件。
 4. 在 **Config** 页点击 **Import Config JSON / YAML** 导入对应的 `.playground.json`（或原仓的 `deploy.yaml` / `policy_biped_50hz.yaml`）。
 5. 在 **Policies & I/O** 页为策略上传对应的 `.onnx` 模型，确认维度显示 `Matched`。
 6. 在 **Run** 页点击 **Start Simulation**，通过 **WASD / QE**（或滑块）控制行走，按 **Space**（或点击 HUD `Trigger Phase / Action`）触发 Go2 后空翻，并在 **Scene** 页实时增删、拖拽交互障碍物。
@@ -75,10 +90,10 @@ npm run dev
 ## 自动化测试与视频录制脚本
 
 ```bash
-# 运行全部单元测试（含 URDF/MJCF 解析、ZIP、ONNX 解析、Obs Builder 与 Schema 校验）
+# 运行全部单元测试（含 Guide 引导状态持久化、5 组案例 ZIP 解包与 ONNX 校验、URDF/MJCF 解析与 Schema 校验）
 npm test
 
-# 构建生产包并执行真实浏览器端到端验收（覆盖 5 组示例与开源套件）
+# 构建生产包并执行真实浏览器端到端验收（覆盖首次引导弹窗/跳过/重开、5 组一键案例与 3 组手动开源套件）
 npm run build
 node scripts/verify-custom-playground.mjs
 
