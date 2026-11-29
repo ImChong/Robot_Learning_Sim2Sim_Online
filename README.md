@@ -12,6 +12,9 @@
 
 Run and visualize robot policies directly in your browser with **MuJoCo WASM + ONNX Runtime** — no backend required.
 
+- **导入 G1 动作：** 从 [Robot Retarget Online](https://github.com/ImChong/Robot_Retarget_Online) 导出 JSON，在 G1 Tracking 的「自定义动作」上传。浏览器按关节名对齐，按当前策略步长重采样。原有 Motion JSON 同样支持。
+- **Import G1 motion:** Export JSON from Robot Retarget Online and upload it under **Customized motions** in G1 Tracking. Import matches joint names and resamples at the active policy step. Existing motion JSON files still work.
+
 ```bash
 npm install
 npm run dev
