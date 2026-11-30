@@ -54,6 +54,8 @@ test('host bridge defers reflection quality until reflectors exist', () => {
   messageHandler = getMessageHandler();
 
   messageHandler({
+    origin: 'http://localhost',
+    source: context.parent,
     data: {
       source: 'parkour-host-control',
       type: 'apply',
@@ -140,8 +142,42 @@ function runBridgeInVm(demo, options = {}) {
   const bridgeSource = readFileSync(bridgePath, 'utf8');
   const { context, getMessageHandler } = createParkourBridgeContext(demo, options);
   vm.runInNewContext(bridgeSource, context);
-  return getMessageHandler();
+  const handler = getMessageHandler();
+  return (event) => handler({
+    origin: 'http://localhost',
+    source: context.parent,
+    ...event
+  });
 }
+
+test('host bridge rejects untrusted origin, opaque null origin, or wrong source', () => {
+  const demo = {
+    reflectors: [],
+    params: { paused: false },
+    render() {}
+  };
+  const bridgeSource = readFileSync(bridgePath, 'utf8');
+  const { context, getMessageHandler } = createParkourBridgeContext(demo);
+  vm.runInNewContext(bridgeSource, context);
+  const rawHandler = getMessageHandler();
+
+  rawHandler({
+    origin: 'https://evil.example',
+    source: context.parent,
+    data: { source: 'parkour-host-control', type: 'apply', parkourPause: 'toggle' }
+  });
+  rawHandler({
+    origin: 'null',
+    source: context.parent,
+    data: { source: 'parkour-host-control', type: 'apply', parkourPause: 'toggle' }
+  });
+  rawHandler({
+    origin: 'http://localhost',
+    source: {},
+    data: { source: 'parkour-host-control', type: 'apply', parkourPause: 'toggle' }
+  });
+  assert.equal(demo.params.paused, false);
+});
 
 test('host bridge applies virtual joystick input to policy controller', () => {
   const joystickStates = [];

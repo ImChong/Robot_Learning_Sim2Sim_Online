@@ -805,4 +805,21 @@ export default {
     width: 62px;
   }
 }
+
+@media (forced-colors: active) {
+  .stack-frame-latest .stack-strip {
+    border: 2px solid Highlight;
+  }
+
+  .stack-bar-fill,
+  .stack-seg {
+    border: 1px solid CanvasText;
+  }
+
+  .stack-seg-clickable:focus-visible,
+  .stack-name-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 </style>

@@ -458,8 +458,9 @@ export default {
   text-align: center;
 }
 
-.scope-window-input:focus {
-  outline: none;
+.scope-window-input:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
   border-color: rgba(var(--v-theme-primary), 0.65);
 }
 

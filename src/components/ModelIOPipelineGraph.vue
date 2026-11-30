@@ -1029,11 +1029,16 @@ export default {
   transition: background-color var(--transition), border-color var(--transition), color var(--transition);
 }
 
-.pipeline-stage:hover,
+.pipeline-stage:hover {
+  border-color: rgba(var(--v-theme-primary), 0.6);
+  color: rgb(var(--v-theme-on-surface));
+}
+
 .pipeline-stage:focus-visible {
   border-color: rgba(var(--v-theme-primary), 0.6);
   color: rgb(var(--v-theme-on-surface));
-  outline: none;
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 
 .pipeline-stage-active {
@@ -1513,10 +1518,14 @@ export default {
   transition: border-color var(--transition);
 }
 
-.pipeline-view-btn:hover,
+.pipeline-view-btn:hover {
+  border-color: rgba(var(--v-theme-primary), 0.7);
+}
+
 .pipeline-view-btn:focus-visible {
   border-color: rgba(var(--v-theme-primary), 0.7);
-  outline: none;
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 
 .pipeline-node-line {

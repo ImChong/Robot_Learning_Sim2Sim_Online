@@ -1458,28 +1458,50 @@ watch(() => props.visualTheme, (theme) => {
   engine?.setVisualTheme(theme);
 });
 
-watch(() => config.sim.autoRepeatPhase, (autoRepeat) => {
+function syncAutoPhaseTimer() {
   clearInterval(autoPhaseTimer);
   autoPhaseTimer = null;
-  if (autoRepeat) {
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (config.sim.autoRepeatPhase && !hidden) {
     autoPhaseTimer = setInterval(() => {
       if (isRunning.value && !isPaused.value) {
         triggerPhase();
       }
     }, 3500);
   }
-});
+}
 
-onMounted(async () => {
-  document.addEventListener('keydown', handleKeyDown);
-  document.addEventListener('keyup', handleKeyUp);
-
+function syncTelemetryTimer() {
+  clearInterval(telemetryTimer);
+  telemetryTimer = null;
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (hidden) {
+    return;
+  }
   telemetryTimer = setInterval(() => {
     if (engine) {
       const snap = engine.getTelemetrySnapshot();
       Object.assign(telemetry, snap);
     }
   }, 150);
+}
+
+function handleVisibilityChange() {
+  syncTelemetryTimer();
+  syncAutoPhaseTimer();
+}
+
+watch(() => config.sim.autoRepeatPhase, () => {
+  syncAutoPhaseTimer();
+});
+
+onMounted(async () => {
+  document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('keyup', handleKeyUp);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  syncTelemetryTimer();
+  syncAutoPhaseTimer();
 
   // Restore auto-saved config & cached IndexedDB assets
   const savedJson = loadPlaygroundConfigLocal();
@@ -1542,10 +1564,13 @@ onMounted(async () => {
 
 onBeforeUnmount(async () => {
   clearInterval(telemetryTimer);
+  telemetryTimer = null;
   clearInterval(autoPhaseTimer);
+  autoPhaseTimer = null;
   clearTimeout(saveTimer);
   document.removeEventListener('keydown', handleKeyDown);
   document.removeEventListener('keyup', handleKeyUp);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   await engine?.dispose?.();
   engine = null;
 });

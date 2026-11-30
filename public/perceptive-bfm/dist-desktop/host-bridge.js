@@ -41,7 +41,20 @@
     };
   }
 
+  function isTrustedHostEvent(event) {
+    return (
+      event
+      && event.source === window.parent
+      && typeof event.origin === 'string'
+      && event.origin !== 'null'
+      && event.origin === TARGET_ORIGIN
+    );
+  }
+
   function handleHostMessage(event) {
+    if (!isTrustedHostEvent(event)) {
+      return;
+    }
     const data = event.data;
     if (!data || data.source !== 'bfm-host-control') {
       return;
@@ -76,6 +89,9 @@
       return;
     }
     statsTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
       const stats = collectStats();
       if (stats) {
         post('stats', stats);

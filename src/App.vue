@@ -117,6 +117,7 @@ import {
   applyDocumentTheme,
   getStoredThemeMode,
   resolveThemeMode,
+  saveStoredThemeMode,
   themeStorageKey,
 } from '@/utils/themePreference'
 
@@ -153,7 +154,7 @@ const initialTheme = resolveThemeMode(themeMode.value)
 if (theme.global.name.value !== initialTheme) {
   theme.change(initialTheme)
 }
-applyDocumentTheme(initialTheme)
+applyDocumentTheme(initialTheme, themeMode.value)
 const languageStorageKey = 'rl-sim2sim-demo-language'
 const currentThemeName = computed(() => theme.global.name.value)
 const currentLanguage = ref('en')
@@ -205,12 +206,12 @@ function applyThemeMode() {
   if (theme.global.name.value !== next) {
     theme.change(next)
   }
-  applyDocumentTheme(next)
+  applyDocumentTheme(next, themeMode.value)
 }
 
 function setThemeMode(mode) {
   themeMode.value = mode
-  localStorage.setItem(themeStorageKey, mode)
+  saveStoredThemeMode(mode)
   applyThemeMode()
 }
 
@@ -228,32 +229,66 @@ function focusControlsPanel() {
   )?.focus())
 }
 
-function setLanguage(language) {
+function readStoredLanguage() {
+  try {
+    return localStorage.getItem(languageStorageKey) || 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+function setLanguage(language, { persist = true } = {}) {
   currentLanguage.value = language === 'zh' ? 'zh' : 'en'
   document.documentElement.setAttribute('lang', currentLanguage.value === 'zh' ? 'zh-CN' : 'en')
-  localStorage.setItem(languageStorageKey, currentLanguage.value)
+  if (persist) {
+    try {
+      localStorage.setItem(languageStorageKey, currentLanguage.value)
+    } catch {
+      /* localStorage may be unavailable or full */
+    }
+  }
 }
 
 function toggleLanguage() {
   setLanguage(currentLanguage.value === 'zh' ? 'en' : 'zh')
 }
 
+function onStorageSync(event) {
+  if (event.key === null) {
+    themeMode.value = getStoredThemeMode()
+    applyThemeMode()
+    setLanguage(readStoredLanguage(), { persist: false })
+    return
+  }
+  if (event.key === themeStorageKey) {
+    const syncedMode = getStoredThemeMode()
+    if (themeMode.value !== syncedMode) {
+      themeMode.value = syncedMode
+    }
+    applyThemeMode()
+  } else if (event.key === languageStorageKey) {
+    setLanguage(event.newValue || readStoredLanguage(), { persist: false })
+  }
+}
+
 onMounted(() => {
-  setLanguage(localStorage.getItem(languageStorageKey) || 'en')
+  setLanguage(readStoredLanguage(), { persist: false })
   if (typeof window.matchMedia === 'function') {
     colorSchemeQuery = window.matchMedia('(prefers-color-scheme: light)')
     colorSchemeQuery.addEventListener?.('change', onSystemColorSchemeChange)
   }
+  window.addEventListener('storage', onStorageSync)
 })
 
 onBeforeUnmount(() => {
   colorSchemeQuery?.removeEventListener?.('change', onSystemColorSchemeChange)
+  window.removeEventListener('storage', onStorageSync)
 })
 
 watch(
   () => theme.global.name.value,
   value => {
-    applyDocumentTheme(value)
+    applyDocumentTheme(value, themeMode.value)
   }
 )
 </script>
@@ -435,19 +470,19 @@ button:focus-visible,
   position: sticky;
   top: 0;
   z-index: var(--z-header);
-  height: var(--header-h);
+  min-block-size: var(--header-h);
   background: var(--header-bg);
   border-bottom: 1px solid var(--header-border);
   transition: background-color var(--transition), border-color var(--transition);
 }
 
 .header-inner {
-  height: 100%;
-  padding: 0 16px;
+  min-block-size: var(--header-h);
+  padding: 4px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 8px 24px;
   width: 100%;
 }
 
@@ -648,6 +683,24 @@ button:focus-visible,
   .v-chip--link:active,
   .header-action:active {
     transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .site-header {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .brand-name {
+    background: none;
+    -webkit-text-fill-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .skip-link:focus-visible,
+  :is(a, button, summary, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }
 </style>

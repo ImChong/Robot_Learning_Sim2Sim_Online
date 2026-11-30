@@ -24,13 +24,17 @@ function warmUpOrtRuntime() {
  * Download an ONNX model and create its session, initializing the ORT runtime in parallel.
  * @param {(ratio: number) => void} [onProgress]
  */
-async function loadOnnxModel(modelPath, onProgress) {
+async function loadOnnxModel(modelPath, onProgress, options = {}) {
   warmUpOrtRuntime();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 30000);
   let modelResponse;
   try {
-    modelResponse = await fetch(modelPath, { signal: controller.signal });
+    const fetchOptions = { signal: controller.signal };
+    if (options?.priority) {
+      fetchOptions.priority = options.priority;
+    }
+    modelResponse = await fetch(modelPath, fetchOptions);
     if (!modelResponse.ok) {
       throw new Error(`Failed to fetch ONNX model ${modelPath}: ${modelResponse.status}`);
     }
@@ -119,7 +123,7 @@ export function preloadOnnxModel(modelPath) {
     return;
   }
   const epoch = cacheEpoch;
-  const promise = loadOnnxModel(modelPath);
+  const promise = loadOnnxModel(modelPath, undefined, { priority: 'low' });
   pendingModels.set(modelPath, promise);
   promise.then((model) => {
     if (pendingModels.get(modelPath) !== promise) {

@@ -357,7 +357,8 @@ export default {
       scopeWindowSeconds,
       panelWidth: panelSize.width,
       panelHeight: panelSize.height,
-      panelResize: null
+      panelResize: null,
+      isDocumentHidden: typeof document !== 'undefined' && Boolean(document.hidden)
     };
   },
   computed: {
@@ -470,9 +471,11 @@ export default {
         this.telemetry = { ready: false };
         clearScopeBuffer(this.signalScope);
         this.scopeSnapshot = getScopeSnapshot(this.signalScope);
+        this.syncPollState();
         return;
       }
       this.refreshTelemetry();
+      this.syncPollState();
     },
     language() {
       this.refreshTelemetry();
@@ -491,6 +494,7 @@ export default {
       if (this.isSmallScreen) {
         document.body.classList.toggle('model-io-sheet-open', isOpen);
       }
+      this.syncPollState();
     },
     mobileControlsCollapsed(collapsed, wasCollapsed) {
       if (this.isSmallScreen && this.expanded && !collapsed && wasCollapsed) {
@@ -498,17 +502,25 @@ export default {
       }
     },
     pollIntervalMs() {
-      this.startPoll();
+      this.syncPollState();
     }
   },
   mounted() {
-    this.startPoll();
+    this._onVisibilityChange = () => {
+      this.isDocumentHidden = Boolean(document.hidden);
+      this.syncPollState();
+    };
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+    this.syncPollState();
     this._onPanelResizeMove = (e) => this.onPanelResizeMove(e);
     this._onPanelResizeEnd = () => this.endPanelResize();
     window.addEventListener('resize', this.onWindowResize);
   },
   beforeUnmount() {
     this.stopPoll();
+    if (this._onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
     this.endPanelResize();
     window.removeEventListener('resize', this.onWindowResize);
     document.body.classList.remove('model-io-sheet-open');
@@ -571,12 +583,16 @@ export default {
       document.body.style.cursor = '';
       savePanelSize(this.panelWidth, this.panelHeight);
     },
-    startPoll() {
+    syncPollState() {
       this.stopPoll();
+      if (!this.expanded || !this.ready || this.isDocumentHidden) {
+        return;
+      }
+      this.pollTick();
       this.pollTimer = setInterval(() => this.pollTick(), this.pollIntervalMs);
     },
     pollTick() {
-      if (!this.expanded || !this.ready) {
+      if (!this.expanded || !this.ready || this.isDocumentHidden) {
         return;
       }
       const showsTelemetry = this.viewTab === 'graph' || this.viewTab === 'stack';

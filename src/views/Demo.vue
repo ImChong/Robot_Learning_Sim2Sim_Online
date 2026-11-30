@@ -3483,7 +3483,7 @@ export default {
       if (!frame || event.source !== frame.contentWindow) {
         return;
       }
-      if (event.origin !== window.location.origin) {
+      if (typeof event.origin !== 'string' || event.origin === 'null' || event.origin !== window.location.origin) {
         return;
       }
       const data = event.data;
@@ -3797,6 +3797,9 @@ export default {
         this.onAmpKeyboardBlur();
         this.onMicroduckKeyboardBlur();
         this.onParkourKeyboardBlur();
+        this.stopTrackingPoll();
+      } else if (this.state === 1 && !this.isExternalDemoPolicy && !this.trackingTimer) {
+        this.startTrackingPoll();
       }
     };
     document.addEventListener('keydown', this.keydown_listener);
@@ -3990,10 +3993,6 @@ export default {
   right: 16px;
   z-index: var(--z-panel);
   border-radius: var(--radius);
-}
-
-.controls:focus {
-  outline: none;
 }
 
 .controls:focus-visible {

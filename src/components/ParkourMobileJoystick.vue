@@ -23,7 +23,7 @@
           :style="knobStyle"
         ></div>
       </div>
-      <div class="parkour-mobile-controls__orbit-anchor" aria-hidden="true">
+      <div class="parkour-mobile-controls__orbit-anchor">
         <button
           type="button"
           class="parkour-mobile-controls__action-btn parkour-mobile-controls__orbit-btn parkour-mobile-controls__orbit-btn--pause"
@@ -32,7 +32,7 @@
           data-test="parkour-pause-mobile"
           @click.stop="onPauseClick"
         >
-          <v-icon icon="ph-pause" size="22" />
+          <v-icon icon="ph-pause" size="22" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -42,7 +42,7 @@
           data-test="parkour-reset-run-mobile"
           @click.stop="onResetRunClick"
         >
-          <v-icon icon="ph-arrow-counter-clockwise" size="22" />
+          <v-icon icon="ph-arrow-counter-clockwise" size="22" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -358,5 +358,10 @@ export default {
 .parkour-mobile-controls__action-btn:active:not(:disabled) {
   background: var(--parkour-mobile-glass-active);
   border-color: rgba(var(--v-theme-primary), 0.4);
+}
+
+.parkour-mobile-controls__action-btn:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 </style>

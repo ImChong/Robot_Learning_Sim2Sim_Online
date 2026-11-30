@@ -64,11 +64,13 @@ test('BFM host bridge reports stats and forwards terrain generate', () => {
     },
     console
   };
-  context.window = context.window;
+  context.window.parent = context.parent;
   vm.createContext(context);
   vm.runInNewContext(bridgeSource, context);
 
   context.__messageHandler({
+    origin: 'http://localhost',
+    source: context.parent,
     data: {
       source: 'bfm-host-control',
       type: 'terrainGenerate',
@@ -80,6 +82,24 @@ test('BFM host bridge reports stats and forwards terrain generate', () => {
   assert.equal(generateCalls.length, 1);
   assert.equal(generateCalls[0].difficulty, 0.55);
   assert.equal(generateCalls[0].seed, 99);
+
+  // Untrusted origin / opaque null origin / non-parent source must be ignored.
+  context.__messageHandler({
+    origin: 'https://evil.example',
+    source: context.parent,
+    data: { source: 'bfm-host-control', type: 'terrainGenerate', difficulty: 0.9, seed: 1 }
+  });
+  context.__messageHandler({
+    origin: 'null',
+    source: context.parent,
+    data: { source: 'bfm-host-control', type: 'terrainGenerate', difficulty: 0.9, seed: 2 }
+  });
+  context.__messageHandler({
+    origin: 'http://localhost',
+    source: {},
+    data: { source: 'bfm-host-control', type: 'terrainGenerate', difficulty: 0.9, seed: 3 }
+  });
+  assert.equal(generateCalls.length, 1);
 
   context.__statsTick();
   const statsPost = posts.find((entry) => entry.source === 'bfm-host' && entry.type === 'stats');
