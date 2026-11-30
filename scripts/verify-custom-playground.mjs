@@ -182,6 +182,36 @@ async function clearWorkspaceViaDialog(page) {
     const dlg = document.querySelector('dialog.pg-dialog');
     return Boolean(dlg && dlg.open);
   });
+  const dialogMetrics = await page.evaluate(() => {
+    const dlg = document.querySelector('dialog.pg-dialog');
+    const rect = dlg.getBoundingClientRect();
+    return {
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height
+      },
+      viewport: {
+        width: window.innerWidth,
+        height: window.innerHeight
+      }
+    };
+  });
+  const centerX = (dialogMetrics.rect.left + dialogMetrics.rect.right) / 2;
+  const centerY = (dialogMetrics.rect.top + dialogMetrics.rect.bottom) / 2;
+  assert.ok(
+    Math.abs(centerX - dialogMetrics.viewport.width / 2) <= 2,
+    `Reset dialog should be horizontally centered: ${JSON.stringify(dialogMetrics)}`
+  );
+  assert.ok(
+    Math.abs(centerY - dialogMetrics.viewport.height / 2) <= 2,
+    `Reset dialog should be vertically centered: ${JSON.stringify(dialogMetrics)}`
+  );
+  assert.ok(dialogMetrics.rect.left >= 12 && dialogMetrics.rect.top >= 12);
+  assert.ok(dialogMetrics.rect.height < dialogMetrics.viewport.height * 0.6);
   await page.click('[data-test="pg-confirm-clear-btn"]');
   await page.waitForFunction((findSrc) => {
     const ex = eval(findSrc)();
