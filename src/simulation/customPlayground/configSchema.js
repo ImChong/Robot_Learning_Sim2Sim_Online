@@ -1,4 +1,11 @@
-import { computeObsTermDim, computeTotalObsDim, createObsTerm } from './customObsEngine.js';
+import {
+  UNUSED_JOINT_VALUE,
+  computeObsTermDim,
+  computeOutputTotalDim,
+  computeTotalObsDim,
+  createObsTerm,
+  parseInputSignalSource
+} from './customObsEngine.js';
 
 export const PLAYGROUND_CONFIG_FORMAT = 'sim2sim-playground-config-v1';
 
@@ -58,8 +65,10 @@ export function createDefaultPolicyConfig(options = {}) {
     controlMode: 'target_position_pd', // v1 strictly enforces target joint position + PD
     useMujocoPositionActuator: false,
     actionClip: 10.0,
+    inputMode: 'obs_terms', // 'obs_terms' | 'per_index'
     globalHistoryLength: 1,
     globalHistoryOrder: 'oldest_first',
+    globalStackLayout: 'frame_major', // 'frame_major' | 'channel_major'
     globalObsClip: null,
     switchResetRule: 'reset_all', // 'reset_all' | 'keep_last_action'
     obsTerms: options.obsTerms ?? [
@@ -70,7 +79,31 @@ export function createDefaultPolicyConfig(options = {}) {
       createObsTerm('joint_vel'),
       createObsTerm('last_action')
     ],
+    inputIndexMappings: Array.isArray(options.inputIndexMappings) ? options.inputIndexMappings : [],
+    outputStackLength: 1,
+    outputStackLayout: 'frame_major', // 'frame_major' | 'channel_major'
+    outputChunkMode: 'use_first', // 'use_first' | 'use_last' | 'execute_chunk'
     jointMappings
+  };
+}
+
+export function normalizePolicyConfig(pol) {
+  const base = createDefaultPolicyConfig();
+  return {
+    ...base,
+    ...(pol ?? {}),
+    inputMode: pol?.inputMode === 'per_index' ? 'per_index' : 'obs_terms',
+    globalHistoryLength: Math.max(1, Math.floor(Number(pol?.globalHistoryLength) || 1)),
+    globalHistoryOrder: pol?.globalHistoryOrder === 'newest_first' ? 'newest_first' : 'oldest_first',
+    globalStackLayout: pol?.globalStackLayout === 'channel_major' ? 'channel_major' : 'frame_major',
+    obsTerms: Array.isArray(pol?.obsTerms) ? pol.obsTerms : base.obsTerms,
+    inputIndexMappings: Array.isArray(pol?.inputIndexMappings) ? pol.inputIndexMappings : [],
+    outputStackLength: Math.max(1, Math.floor(Number(pol?.outputStackLength) || 1)),
+    outputStackLayout: pol?.outputStackLayout === 'channel_major' ? 'channel_major' : 'frame_major',
+    outputChunkMode: ['use_first', 'use_last', 'execute_chunk'].includes(pol?.outputChunkMode)
+      ? pol.outputChunkMode
+      : 'use_first',
+    jointMappings: Array.isArray(pol?.jointMappings) ? pol.jointMappings : []
   };
 }
 
@@ -547,7 +580,7 @@ export function importPlaygroundConfig(rawText, context = {}) {
       robot: { ...base.robot, ...(parsed.robot ?? {}) },
       sim: { ...base.sim, ...(parsed.sim ?? {}) },
       commands: { ...base.commands, ...(parsed.commands ?? {}) },
-      policies: Array.isArray(parsed.policies) ? parsed.policies : [],
+      policies: Array.isArray(parsed.policies) ? parsed.policies.map(normalizePolicyConfig) : [],
       obstacles: Array.isArray(parsed.obstacles) ? parsed.obstacles : []
     };
   }
@@ -633,6 +666,8 @@ export function validatePolicyConfig(policy, onnxInfo, robotJointNamesSet) {
   }
 
   const numActions = policy.jointMappings?.length ?? 0;
+  const outputStackLength = Math.max(1, Math.floor(Number(policy.outputStackLength) || 1));
+  const mappedOutDim = computeOutputTotalDim(policy);
   if (numActions === 0) {
     errors.push({
       tab: 'policy',
@@ -643,12 +678,12 @@ export function validatePolicyConfig(policy, onnxInfo, robotJointNamesSet) {
   }
 
   const expectedOutDim = outputTensor?.featureDim ?? onnxInfo.expectedActionDim;
-  if (expectedOutDim && numActions !== expectedOutDim) {
+  if (expectedOutDim && mappedOutDim !== expectedOutDim) {
     errors.push({
       tab: 'policy',
       policyId: policy.id,
       code: 'action_dim_mismatch',
-      message: `Policy "${policy.name}": mapped joint count (${numActions}) does not match ONNX output "${outputTensor?.name ?? policy.outputTensorName}" dimension (${expectedOutDim}).`
+      message: `Policy "${policy.name}": mapped output dim (${numActions} joints × ${outputStackLength} stack = ${mappedOutDim}D) does not match ONNX output "${outputTensor?.name ?? policy.outputTensorName}" dimension (${expectedOutDim}D).`
     });
   }
 
@@ -662,42 +697,100 @@ export function validatePolicyConfig(policy, onnxInfo, robotJointNamesSet) {
       message: `Policy "${policy.name}": configured observation dimension (${obsDim}D) does not match ONNX input "${inputTensor?.name ?? policy.inputTensorName}" dimension (${expectedInDim}D).`
     });
   }
-  if ((policy.obsTerms?.length ?? 0) === 0) {
-    errors.push({
-      tab: 'policy',
-      policyId: policy.id,
-      code: 'empty_obs_terms',
-      message: `Policy "${policy.name}": add at least one observation term.`
-    });
-  }
 
-  // Check phase clock parameters
-  for (const term of policy.obsTerms ?? []) {
-    if (term.type === 'phase_clock') {
-      const period = Number(term.params?.period);
-      if (!Number.isFinite(period) || period <= 0) {
-        errors.push({
-          tab: 'policy',
-          policyId: policy.id,
-          code: 'invalid_phase_period',
-          message: `Policy "${policy.name}": phase_clock period must be > 0.`
-        });
-      }
-    }
-    if (computeObsTermDim(term, numActions) <= 0) {
+  if (policy.inputMode === 'per_index') {
+    const slots = policy.inputIndexMappings ?? [];
+    if (slots.length === 0) {
       errors.push({
         tab: 'policy',
         policyId: policy.id,
-        code: 'zero_obs_term_dim',
-        message: `Policy "${policy.name}": observation term "${term.type}" has 0 dimension.`
+        code: 'empty_obs_terms',
+        message: `Policy "${policy.name}": add at least one input index mapping.`
       });
+    }
+    for (let idx = 0; idx < slots.length; idx++) {
+      const slot = slots[idx];
+      const parsed = parseInputSignalSource(slot?.source);
+      if (parsed.sourceType === 'phase_sin' || parsed.sourceType === 'phase_cos') {
+        const period = Number(slot?.phasePeriod ?? 1.0);
+        if (!Number.isFinite(period) || period <= 0) {
+          errors.push({
+            tab: 'policy',
+            policyId: policy.id,
+            code: 'invalid_phase_period',
+            message: `Policy "${policy.name}": input index #${idx} phase period must be > 0.`
+          });
+        }
+      } else if (
+        parsed.sourceType === 'joint_pos_rel'
+        || parsed.sourceType === 'joint_pos_abs'
+        || parsed.sourceType === 'joint_vel'
+      ) {
+        if (
+          robotJointNamesSet
+          && robotJointNamesSet.size > 0
+          && (!parsed.jointName || !robotJointNamesSet.has(parsed.jointName))
+        ) {
+          errors.push({
+            tab: 'policy',
+            policyId: policy.id,
+            code: 'unmapped_input_joint',
+            message: `Policy "${policy.name}": input index #${idx} references unknown joint "${parsed.jointName || '(empty)'}".`
+          });
+        }
+      } else if (parsed.sourceType === 'last_action') {
+        if (parsed.componentIndex < 0 || parsed.componentIndex >= numActions) {
+          errors.push({
+            tab: 'policy',
+            policyId: policy.id,
+            code: 'invalid_last_action_index',
+            message: `Policy "${policy.name}": input index #${idx} references out-of-range last_action[${parsed.componentIndex}].`
+          });
+        }
+      }
+    }
+  } else {
+    if ((policy.obsTerms?.length ?? 0) === 0) {
+      errors.push({
+        tab: 'policy',
+        policyId: policy.id,
+        code: 'empty_obs_terms',
+        message: `Policy "${policy.name}": add at least one observation term.`
+      });
+    }
+
+    // Check phase clock parameters
+    for (const term of policy.obsTerms ?? []) {
+      if (term.type === 'phase_clock') {
+        const period = Number(term.params?.period);
+        if (!Number.isFinite(period) || period <= 0) {
+          errors.push({
+            tab: 'policy',
+            policyId: policy.id,
+            code: 'invalid_phase_period',
+            message: `Policy "${policy.name}": phase_clock period must be > 0.`
+          });
+        }
+      }
+      if (computeObsTermDim(term, numActions) <= 0) {
+        errors.push({
+          tab: 'policy',
+          policyId: policy.id,
+          code: 'zero_obs_term_dim',
+          message: `Policy "${policy.name}": observation term "${term.type}" has 0 dimension.`
+        });
+      }
     }
   }
 
-  // Check robot joint mapping validity & duplicates
+  // Check robot joint mapping validity & duplicates (allowing explicit UNUSED_JOINT_VALUE slots)
   if (robotJointNamesSet && robotJointNamesSet.size > 0) {
     const seenRobotJoints = new Set();
+    let activeJointCount = 0;
     for (const m of policy.jointMappings ?? []) {
+      if (m.robotJointName === UNUSED_JOINT_VALUE) {
+        continue;
+      }
       if (!m.robotJointName || !robotJointNamesSet.has(m.robotJointName)) {
         errors.push({
           tab: 'policy',
@@ -714,7 +807,16 @@ export function validatePolicyConfig(policy, onnxInfo, robotJointNamesSet) {
         });
       } else {
         seenRobotJoints.add(m.robotJointName);
+        activeJointCount += 1;
       }
+    }
+    if (numActions > 0 && activeJointCount === 0) {
+      warnings.push({
+        tab: 'policy',
+        policyId: policy.id,
+        code: 'all_outputs_unused',
+        message: `Policy "${policy.name}": all ONNX output indices are marked unused.`
+      });
     }
   }
 

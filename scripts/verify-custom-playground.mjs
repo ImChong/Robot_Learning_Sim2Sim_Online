@@ -250,6 +250,19 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+      const url = req.url();
+      if (
+        url.includes('googletagmanager.com')
+        || url.includes('google-analytics.com')
+        || url.includes('stats.g.doubleclick.net')
+      ) {
+        req.respond({ status: 200, contentType: 'application/javascript', body: '' });
+      } else {
+        req.continue();
+      }
+    });
     page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -357,6 +370,145 @@ async function main() {
     const builtinBerk25 = await stepPolicy(page, 40);
     assert.ok(builtinBerk25.rootPos.every(Number.isFinite));
     console.log('  [ok] 1-click Berkeley Biped 50Hz->25Hz:', { rootPos: builtinBerk25.rootPos.map((v) => +v.toFixed(3)) });
+
+    // 3b. ONNX Per-Index Input/Output Filterable Dropdowns & Stacking Verification
+    console.log('  [subcheck] Verifying ONNX Per-Index input/output filtering, stacking & screenshots...');
+    await page.click('[data-test="pg-tab-policy"]');
+    await page.click('[data-test="pg-policy-tab-pol_berkeley_50hz"]');
+    await page.click('[data-test="pg-input-mode-per-index"]');
+    await page.waitForSelector('[data-test="pg-in-signal-select-0"]', { timeout: 10000 });
+    const inBadgeMatch = await page.$eval('[data-test="pg-obs-dim-badge"]', (el) => el.textContent);
+    assert.ok(inBadgeMatch.includes('45D / 45D'), `Expected 45D / 45D match in per_index mode, got: ${inBadgeMatch}`);
+
+    await page.evaluate(() => {
+      document.querySelector('[data-test="pg-obs-dim-badge"]')?.scrollIntoView({ block: 'start' });
+    });
+    await sleep(150);
+
+    await page.click('[data-test="pg-in-signal-select-0"]');
+    await page.waitForSelector('[data-test="pg-in-signal-select-0-search"]', { timeout: 5000 });
+    await page.type('[data-test="pg-in-signal-select-0-search"]', 'grav');
+    await sleep(150);
+
+    const inPopoverCheck = await page.evaluate(() => {
+      const panel = document.querySelector('.fs-panel:popover-open');
+      if (!panel) return null;
+      const r = panel.getBoundingClientRect();
+      const opts = Array.from(panel.querySelectorAll('[role="option"]')).map((el) => el.getAttribute('data-value'));
+      return {
+        opts,
+        rect: { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      };
+    });
+    assert.ok(inPopoverCheck, 'Expected input signal FilterableSelect popover to be open');
+    assert.deepEqual(
+      inPopoverCheck.opts,
+      ['projected_gravity:0', 'projected_gravity:1', 'projected_gravity:2'],
+      `Expected only gravity signals after typing "grav", got: ${JSON.stringify(inPopoverCheck.opts)}`
+    );
+    assert.ok(
+      inPopoverCheck.rect.left >= 0 && inPopoverCheck.rect.right <= inPopoverCheck.vw
+      && inPopoverCheck.rect.top >= 0 && inPopoverCheck.rect.bottom <= inPopoverCheck.vh,
+      `Input dropdown clipped outside viewport: ${JSON.stringify(inPopoverCheck.rect)}`
+    );
+    await page.screenshot({ path: path.resolve('docs/screenshots/custom-playground-onnx-index-input.png') });
+    await page.keyboard.press('Escape');
+    await sleep(120);
+
+    // Test per-index & global stacking live dimension computation
+    await page.evaluate(() => {
+      const setNum = (sel, val) => {
+        const el = document.querySelector(sel);
+        el.value = String(val);
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      setNum('[data-test="pg-in-stack-0"]', 2);
+    });
+    await page.waitForFunction(() => document.querySelector('[data-test="pg-obs-dim-badge"]')?.textContent?.includes('46'));
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-test="pg-in-stack-0"]');
+      el.value = '1';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-test="pg-obs-dim-badge"]')?.textContent?.includes('45D / 45D'));
+
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-test="pg-input-global-stack"]');
+      el.value = '2';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-test="pg-obs-dim-badge"]')?.textContent?.includes('90'));
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-test="pg-input-global-stack"]');
+      el.value = '1';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-test="pg-obs-dim-badge"]')?.textContent?.includes('45D / 45D'));
+
+    // Run simulation directly in per_index mode
+    await page.click('[data-test="pg-tab-run"]');
+    await page.waitForSelector('[data-test="pg-run-apply-btn"]', { timeout: 5000 });
+    await page.click('[data-test="pg-run-apply-btn"]');
+    await waitForRunning(page, 'pol_berkeley_50hz', 30000);
+    const berkPerIdxTel = await stepPolicy(page, 40);
+    assert.ok(berkPerIdxTel.stepCount >= 40);
+    assert.ok(berkPerIdxTel.rootPos.every(Number.isFinite));
+
+    // Check output index FilterableSelect + output stacking
+    await page.click('[data-test="pg-tab-policy"]');
+    await page.waitForSelector('[data-test="pg-out-dim-badge"]', { timeout: 10000 });
+    const outBadgeMatch = await page.$eval('[data-test="pg-out-dim-badge"]', (el) => el.textContent);
+    assert.ok(outBadgeMatch.includes('12D / 12D'), `Expected 12D / 12D output match, got: ${outBadgeMatch}`);
+
+    await page.evaluate(() => {
+      document.querySelector('[data-test="pg-out-dim-badge"]')?.scrollIntoView({ block: 'start' });
+    });
+    await sleep(150);
+
+    await page.click('[data-test="pg-out-joint-select-0"]');
+    await page.waitForSelector('[data-test="pg-out-joint-select-0-search"]', { timeout: 5000 });
+    await page.type('[data-test="pg-out-joint-select-0-search"]', 'hip');
+    await sleep(150);
+
+    const outPopoverCheck = await page.evaluate(() => {
+      const panel = document.querySelector('.fs-panel:popover-open');
+      if (!panel) return null;
+      const r = panel.getBoundingClientRect();
+      const opts = Array.from(panel.querySelectorAll('[role="option"]')).map((el) => el.getAttribute('data-value'));
+      return {
+        opts,
+        rect: { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      };
+    });
+    assert.ok(outPopoverCheck, 'Expected output joint FilterableSelect popover to be open');
+    assert.ok(outPopoverCheck.opts.length >= 4 && outPopoverCheck.opts.every((v) => v.includes('hip')), `Expected only hip joints after filtering "hip", got: ${JSON.stringify(outPopoverCheck.opts)}`);
+    assert.ok(
+      outPopoverCheck.rect.left >= 0 && outPopoverCheck.rect.right <= outPopoverCheck.vw
+      && outPopoverCheck.rect.top >= 0 && outPopoverCheck.rect.bottom <= outPopoverCheck.vh,
+      `Output dropdown clipped outside viewport: ${JSON.stringify(outPopoverCheck.rect)}`
+    );
+    await page.screenshot({ path: path.resolve('docs/screenshots/custom-playground-onnx-index-output.png') });
+    await page.keyboard.press('Escape');
+    await sleep(120);
+
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-test="pg-output-stack-len"]');
+      el.value = '2';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-test="pg-out-dim-badge"]')?.textContent?.includes('24'));
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-test="pg-output-stack-len"]');
+      el.value = '1';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-test="pg-out-dim-badge"]')?.textContent?.includes('12D / 12D'));
+    await page.click('[data-test="pg-tab-model"]');
+    console.log('  [ok] ONNX Per-Index input/output filtering, stacking & runtime simulation verified');
 
     await page.click('[data-test="pg-example-g1-isaaclab"]');
     await waitForRunning(page, 'pol_g1_isaaclab_vel', 45000);

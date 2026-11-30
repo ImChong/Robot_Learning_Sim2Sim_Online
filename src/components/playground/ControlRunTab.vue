@@ -39,6 +39,16 @@
         <span>{{ isRunning ? (isPaused ? t.resumeSim : t.pauseSim) : t.startSim }}</span>
       </button>
       <button
+        v-if="isRunning"
+        type="button"
+        class="pg-btn"
+        data-test="pg-run-apply-btn"
+        @click="$emit('start-sim')"
+      >
+        <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
+        <span>{{ t.applyRestartSim }}</span>
+      </button>
+      <button
         type="button"
         class="pg-btn"
         :disabled="!isRunning"
