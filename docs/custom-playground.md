@@ -4,9 +4,15 @@
 
 - 入口方式：点击顶部导航栏 **Custom Playground / 自定义 Playground**，或直接访问 `?mode=playground`（或 `#/playground`）。
 - 隐私与算力：全部文件解析、MuJoCo WASM 物理仿真、Three.js 渲染及 ONNX Runtime Web 推理均完全在本地浏览器内运行，不会上传至任何服务器。
-- 首次分步引导（Step-by-Step Guide）：第一次访问 Custom Playground 时，页面左下角会自动弹出 5 步交互式使用引导，并与右侧 Playground Inspector 面板（Model → Policies & I/O → Scene → Run → Config）实时联动；用户可选择 **下一步（Next）/ 上一步（Previous）** 逐项上手或点击 **跳过（Skip）**。首次关闭后再次打开界面将不再自动弹出，之后可随时点击左上角 HUD 的 **使用引导 / Step-by-Step Guide** 按钮重新打开。
+- 编号分步工作流（`1 → 2 → 3 → 4 → 5` 实时状态检查清单）：
+  - **数字步骤条与进度徽章**：右侧控制抽屉顶部按 **1 模型（必填）→ 2 策略（必填）→ 3 场景（可选）→ 4 运行（必填）→ 5 配置（可选）** 标号排列，实时显示 `准备 0/2` → `准备 1/2` → `已就绪 2/2` → `运行中` 进度及每一步的 `✓ 已完成 / ! 需修复` 状态；空画布还会给出 4 步总览卡片与一键直达入口，左上角 HUD 同步提示当前下一步应去哪一步。
+  - **每步置顶待办清单（Step Checklist Banner）**：每个标签页顶部都有随配置实时更新的清单——清晰列出当前这一步**已做好什么**（`✓`）、**还缺什么或哪一项报错**（`○` / `!`，附带可点击直达修复页的跳转按钮），以及**完成本步后下一步该去哪里**（如「下一步：2. 配置策略 →」「下一步：4. 运行仿真 →」）。
+- 首次分步引导（Step-by-Step Guide）：第一次访问 Custom Playground 时，页面左下角会自动弹出 5 步交互式使用引导，并与右侧 Playground Inspector 面板实时联动；用户可选择 **下一步（Next）/ 上一步（Previous）** 逐项上手或点击 **跳过（Skip）**。首次关闭后再次打开界面将不再自动弹出，之后可随时点击左上角 HUD 的 **使用引导 / Step-by-Step Guide** 按钮重新打开。
 
 ![Custom Playground 首次打开分步引导与 5 组一键案例预览](screenshots/custom-playground-guide-and-cases.png)
+![Custom Playground 空画布 4 步总览与第 1 步模型上传清单](screenshots/custom-playground-workflow-step1.png)
+![Custom Playground 第 2 步 ONNX 上传与维度不匹配待办提示](screenshots/custom-playground-workflow-step2-todo.png)
+![Custom Playground 全步就绪并启动运行态预览](screenshots/custom-playground-workflow-running.png)
 
 ---
 
