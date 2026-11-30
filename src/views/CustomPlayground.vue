@@ -81,6 +81,89 @@
           {{ m.label }}
         </button>
       </div>
+
+      <div v-if="!isRunning && workflowState.hudNextLabel" class="pg-hud-row">
+        <button
+          type="button"
+          class="pg-hud-next-btn"
+          :class="{ 'is-ready': workflowState.allReady }"
+          data-test="pg-hud-next-step"
+          @click="goToWorkflowStep(workflowState.hudNextTab)"
+        >
+          <i
+            :class="['ph', workflowState.allReady ? 'ph-rocket-launch' : 'ph-arrow-circle-right']"
+            aria-hidden="true"
+          ></i>
+          <span>{{ workflowState.hudNextLabel }}</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Empty-canvas 4-step workflow overview card before any model is loaded (desktop) -->
+    <section
+      v-if="!robotAnalysis && !isRunning && !guideOpen"
+      class="pg-empty-roadmap"
+      :aria-label="t.roadmapTitle"
+      data-test="pg-empty-roadmap"
+    >
+      <div class="pg-roadmap-head">
+        <h2 class="pg-roadmap-title">{{ t.roadmapTitle }}</h2>
+        <span class="pg-setup-progress pg-mono">{{ workflowState.headerProgressText }}</span>
+      </div>
+      <p class="pg-roadmap-subtitle">{{ t.roadmapSubtitle }}</p>
+      <ol role="list" class="pg-roadmap-list">
+        <li
+          v-for="step in roadmapSteps"
+          :key="step.id"
+          class="pg-roadmap-item"
+          :class="{ 'is-active': activeTab === step.id }"
+        >
+          <button
+            type="button"
+            class="pg-roadmap-card-btn"
+            :data-test="`pg-roadmap-step-${step.stepNumber}`"
+            @click="goToWorkflowStep(step.id)"
+          >
+            <span
+              class="pg-roadmap-num"
+              :class="[
+                `is-${step.status}`,
+                step.required ? 'is-required' : 'is-optional'
+              ]"
+            >
+              {{ step.stepNumber }}
+            </span>
+            <span class="pg-roadmap-info">
+              <span class="pg-roadmap-step-name">
+                {{ step.label }}
+                <span class="pg-roadmap-req-tag">{{ step.statusBadgeText }}</span>
+              </span>
+              <span class="pg-roadmap-step-desc">{{ step.shortDesc }}</span>
+            </span>
+            <i class="ph ph-caret-right pg-roadmap-arrow" aria-hidden="true"></i>
+          </button>
+        </li>
+      </ol>
+      <div class="pg-roadmap-actions">
+        <button
+          type="button"
+          class="pg-btn pg-btn-primary pg-btn-sm"
+          data-test="pg-roadmap-start-btn"
+          @click="focusModelSection('#pg-model-upload', '[data-test=&quot;pg-upload-files-btn&quot;]')"
+        >
+          <i class="ph ph-upload-simple" aria-hidden="true"></i>
+          <span>{{ t.roadmapStartBtn }}</span>
+        </button>
+        <button
+          type="button"
+          class="pg-btn pg-btn-sm"
+          data-test="pg-roadmap-examples-btn"
+          @click="focusModelSection('#pg-model-examples', '#pg-model-examples button')"
+        >
+          <i class="ph ph-play-circle" aria-hidden="true"></i>
+          <span>{{ t.roadmapExamplesBtn }}</span>
+        </button>
+      </div>
     </section>
 
     <div v-if="runtimeError" class="pg-runtime-toast" role="alert">
@@ -98,7 +181,19 @@
       :aria-label="t.panelTitle"
     >
       <div class="pg-drawer-header">
-        <h2 class="pg-drawer-title">{{ t.panelTitle }}</h2>
+        <div class="pg-drawer-title-group">
+          <h2 class="pg-drawer-title">{{ t.panelTitle }}</h2>
+          <span
+            class="pg-setup-progress pg-mono"
+            :class="{
+              'is-ready': workflowState.allReady,
+              'is-running': isRunning
+            }"
+            data-test="pg-setup-progress"
+          >
+            {{ workflowState.headerProgressText }}
+          </span>
+        </div>
         <button
           type="button"
           class="pg-btn pg-btn-sm"
@@ -110,7 +205,13 @@
       </div>
 
       <template v-if="!isDrawerCollapsed">
-        <div class="pg-tablist" role="tablist" :aria-label="t.panelTitle" @keydown="onTabKeydown">
+        <div
+          ref="tablistRef"
+          class="pg-tablist"
+          role="tablist"
+          :aria-label="t.panelTitle"
+          @keydown="onTabKeydown"
+        >
           <button
             v-for="tab in tabs"
             :key="tab.id"
@@ -118,14 +219,38 @@
             type="button"
             role="tab"
             :aria-selected="activeTab === tab.id ? 'true' : 'false'"
-            :aria-controls="`pg-tabpanel-${tab.id}`"
             :tabindex="activeTab === tab.id ? 0 : -1"
-            :class="['pg-tab-btn', { active: activeTab === tab.id }]"
+            :class="[
+              'pg-tab-btn',
+              `is-${tab.status}`,
+              {
+                active: activeTab === tab.id,
+                'is-recommended': workflowState.nextRecommendedStep === tab.id && activeTab !== tab.id
+              }
+            ]"
             :data-test="`pg-tab-${tab.id}`"
             @click="activeTab = tab.id"
           >
-            {{ tab.label }}
-            <span v-if="tab.errorCount > 0" class="pg-tab-dot">{{ tab.errorCount }}</span>
+            <span
+              class="pg-step-num"
+              :class="[
+                `is-${tab.status}`,
+                tab.required ? 'is-required' : 'is-optional'
+              ]"
+              aria-hidden="true"
+            >
+              {{ tab.stepNumber }}
+            </span>
+            <span class="pg-tab-label">{{ tab.label }}</span>
+            <span v-if="tab.errorCount > 0" class="pg-tab-dot" aria-hidden="true">{{ tab.errorCount }}</span>
+            <i
+              v-else-if="tab.status === 'done' || tab.status === 'running'"
+              class="ph ph-check pg-tab-check"
+              aria-hidden="true"
+            ></i>
+            <span class="visually-hidden">
+              ({{ stepStatusSrText(tab.status) }})
+            </span>
           </button>
         </div>
 
@@ -135,6 +260,12 @@
           :aria-labelledby="`pg-tab-${activeTab}`"
           class="pg-drawer-body"
         >
+          <PlaygroundStepBanner
+            :step="workflowState.currentStep"
+            :t="t"
+            @jump-tab="goToWorkflowStep"
+            @start-sim="startSimulation"
+          />
           <ModelUploadTab
             v-show="activeTab === 'model'"
             :t="t"
@@ -227,17 +358,20 @@
       v-model:step-index="guideStepIndex"
       :open="guideOpen"
       :t="t"
+      :workflow="workflowState"
       @dismiss="handleGuideDismiss"
     />
   </div>
 </template>
 
 <script setup>
-import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import loadMujoco from '@/simulation/loadMujoco.js';
 import { playgroundTranslations } from '@/components/playground/playgroundI18n.js';
 import { PLAYGROUND_GUIDE_STEPS } from '@/components/playground/guideSteps.js';
+import { buildPlaygroundWorkflowState } from '@/components/playground/playgroundWorkflow.js';
 import PlaygroundGuideDialog from '@/components/playground/PlaygroundGuideDialog.vue';
+import PlaygroundStepBanner from '@/components/playground/PlaygroundStepBanner.vue';
 import ModelUploadTab from '@/components/playground/ModelUploadTab.vue';
 import PolicyConfigTab from '@/components/playground/PolicyConfigTab.vue';
 import SceneEditorTab from '@/components/playground/SceneEditorTab.vue';
@@ -363,18 +497,53 @@ const statusText = computed(() => {
   return validation.value.valid ? t.value.statusReady : t.value.statusIdle;
 });
 
-const tabs = computed(() => {
-  const errCounts = { model: 0, policy: 0, scene: 0, run: 0, config: 0 };
-  for (const e of validation.value.errors) {
-    if (e.tab && e.tab in errCounts) errCounts[e.tab] += 1;
-  }
-  return [
-    { id: 'model', label: t.value.tabModel, errorCount: errCounts.model },
-    { id: 'policy', label: t.value.tabPolicy, errorCount: errCounts.policy },
-    { id: 'scene', label: t.value.tabScene, errorCount: errCounts.scene },
-    { id: 'run', label: t.value.tabRun, errorCount: errCounts.run },
-    { id: 'config', label: t.value.tabConfig, errorCount: errCounts.config }
-  ];
+const tablistRef = ref(null);
+
+const workflowState = computed(() => buildPlaygroundWorkflowState({
+  config,
+  robotAnalysis: robotAnalysis.value,
+  onnxInfoByPolicyId: onnxInfoByPolicyId.value,
+  validation: validation.value,
+  isRunning: isRunning.value,
+  isPaused: isPaused.value,
+  activeTab: activeTab.value,
+  t: t.value
+}));
+
+const tabs = computed(() => workflowState.value.steps);
+const roadmapSteps = computed(() => workflowState.value.steps.slice(0, 4));
+
+function stepStatusSrText(status) {
+  if (status === 'done') return t.value.wfStepStatusSrDone;
+  if (status === 'error') return t.value.wfStepStatusSrError;
+  if (status === 'optional') return t.value.wfStepStatusSrOptional;
+  if (status === 'ready') return t.value.wfStepStatusSrReady;
+  if (status === 'running') return t.value.wfStepStatusSrRunning;
+  return t.value.wfStepStatusSrTodo;
+}
+
+function goToWorkflowStep(tabId) {
+  if (!tabId) return;
+  isDrawerCollapsed.value = false;
+  activeTab.value = tabId;
+}
+
+async function focusModelSection(sectionSelector, focusSelector) {
+  isDrawerCollapsed.value = false;
+  activeTab.value = 'model';
+  await nextTick();
+  const section = document.querySelector(sectionSelector);
+  section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const target = focusSelector ? document.querySelector(focusSelector) : null;
+  target?.focus?.({ preventScroll: true });
+}
+
+watch(activeTab, async (tabId) => {
+  await nextTick();
+  document.getElementById(`pg-tab-${tabId}`)?.scrollIntoView({
+    block: 'nearest',
+    inline: 'nearest'
+  });
 });
 
 const gizmoModes = computed(() => [
@@ -386,14 +555,21 @@ const gizmoModes = computed(() => [
 
 function onTabKeydown(e) {
   const idx = tabs.value.findIndex((tb) => tb.id === activeTab.value);
+  let nextIdx = null;
   if (e.key === 'ArrowRight') {
-    const next = tabs.value[(idx + 1) % tabs.value.length];
-    activeTab.value = next.id;
-    document.getElementById(`pg-tab-${next.id}`)?.focus();
+    nextIdx = (idx + 1) % tabs.value.length;
   } else if (e.key === 'ArrowLeft') {
-    const prev = tabs.value[(idx - 1 + tabs.value.length) % tabs.value.length];
-    activeTab.value = prev.id;
-    document.getElementById(`pg-tab-${prev.id}`)?.focus();
+    nextIdx = (idx - 1 + tabs.value.length) % tabs.value.length;
+  } else if (e.key === 'Home') {
+    nextIdx = 0;
+  } else if (e.key === 'End') {
+    nextIdx = tabs.value.length - 1;
+  }
+  if (nextIdx !== null) {
+    e.preventDefault();
+    const target = tabs.value[nextIdx];
+    activeTab.value = target.id;
+    document.getElementById(`pg-tab-${target.id}`)?.focus();
   }
 }
 
@@ -1380,6 +1556,7 @@ defineExpose({
   getConfig: () => config,
   getTelemetry: () => telemetry,
   getValidation: () => validation.value,
+  getWorkflowState: () => workflowState.value,
   startSimulation,
   togglePause,
   resetSimulation,
@@ -1502,7 +1679,7 @@ defineExpose({
   top: 16px;
   right: 16px;
   bottom: 16px;
-  width: min(460px, calc(100vw - 32px));
+  width: min(508px, calc(100vw - 32px));
   z-index: var(--z-panel);
   display: flex;
   flex-direction: column;
@@ -1524,9 +1701,17 @@ defineExpose({
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border);
+}
+
+.pg-drawer-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .pg-drawer-title {
@@ -1535,26 +1720,49 @@ defineExpose({
   font-weight: 600;
 }
 
+.pg-setup-progress {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-alt);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.pg-setup-progress.is-ready,
+.pg-setup-progress.is-running {
+  border-color: rgba(56, 178, 108, 0.45);
+  background: rgba(56, 178, 108, 0.14);
+  color: #4bd184;
+}
+
 .pg-tablist {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
-  padding: 8px 12px;
+  gap: 3px;
+  padding: 8px 8px 6px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: thin;
 }
 
 .pg-tab-btn {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 6px 10px;
+  gap: 4px;
+  min-height: 36px;
+  padding: 6px 7px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1565,23 +1773,265 @@ defineExpose({
   color: var(--text);
 }
 
-.pg-tab-btn.active {
+.pg-tab-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pg-tab-btn[aria-selected="true"] {
   background: var(--surface-strong);
-  border-color: var(--border-strong);
   color: var(--accent);
+}
+
+.pg-tab-btn[aria-selected="true"]::after {
+  content: '';
+  position: absolute;
+  inset: auto 6px 0;
+  border-block-end: 3px solid var(--accent);
+  border-radius: 2px;
+}
+
+.pg-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1.5px solid var(--border-strong);
+  color: var(--text-muted);
+  background: var(--bg-alt);
+}
+
+.pg-step-num.is-optional {
+  border-style: dashed;
+}
+
+.pg-step-num.is-done,
+.pg-step-num.is-running,
+.pg-step-num.is-ready {
+  border-color: #38b26c;
+  background: rgba(56, 178, 108, 0.16);
+  color: #4bd184;
+}
+
+.pg-step-num.is-error {
+  border-color: #eb5757;
+  background: rgba(235, 87, 87, 0.16);
+  color: #ff8c8c;
+}
+
+.pg-tab-btn[aria-selected="true"] .pg-step-num.is-todo,
+.pg-tab-btn.is-recommended .pg-step-num.is-todo {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(122, 167, 238, 0.16);
+}
+
+.pg-tab-check {
+  font-size: 0.78rem;
+  color: #4bd184;
+  flex-shrink: 0;
 }
 
 .pg-tab-dot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
   border-radius: 999px;
   background: #d9534f;
   color: #ffffff;
   font-size: 0.6875rem;
+}
+
+.pg-hud-next-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(122, 167, 238, 0.45);
+  background: rgba(122, 167, 238, 0.14);
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pg-hud-next-btn.is-ready {
+  border-color: rgba(56, 178, 108, 0.5);
+  background: rgba(56, 178, 108, 0.16);
+  color: #4bd184;
+}
+
+.pg-hud-next-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pg-empty-roadmap {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .pg-empty-roadmap {
+    position: absolute;
+    left: 20px;
+    bottom: 24px;
+    width: min(500px, calc(100vw - 556px));
+    z-index: calc(var(--z-panel) - 1);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+}
+
+.pg-roadmap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pg-roadmap-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.pg-roadmap-subtitle {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.pg-roadmap-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pg-roadmap-card-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-alt);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-roadmap-item.is-active .pg-roadmap-card-btn {
+  border-color: var(--accent);
+  background: rgba(122, 167, 238, 0.1);
+}
+
+.pg-roadmap-card-btn:hover {
+  border-color: var(--accent);
+}
+
+.pg-roadmap-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+  background: rgba(122, 167, 238, 0.14);
+}
+
+.pg-roadmap-num.is-optional {
+  border-style: dashed;
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.pg-roadmap-num.is-done,
+.pg-roadmap-num.is-ready,
+.pg-roadmap-num.is-running {
+  border-color: #38b26c;
+  color: #4bd184;
+  background: rgba(56, 178, 108, 0.16);
+}
+
+.pg-roadmap-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pg-roadmap-step-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.pg-roadmap-req-tag {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.pg-roadmap-step-desc {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.pg-roadmap-arrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.pg-roadmap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
 
 .pg-drawer-body {
@@ -2260,7 +2710,24 @@ defineExpose({
     right: 8px;
     bottom: 8px;
     width: auto;
-    max-height: 52dvh;
+    max-height: 54dvh;
   }
+}
+
+:global([data-theme="light"]) .pg-setup-progress.is-ready,
+:global([data-theme="light"]) .pg-setup-progress.is-running,
+:global([data-theme="light"]) .pg-step-num.is-done,
+:global([data-theme="light"]) .pg-step-num.is-running,
+:global([data-theme="light"]) .pg-step-num.is-ready,
+:global([data-theme="light"]) .pg-tab-check,
+:global([data-theme="light"]) .pg-hud-next-btn.is-ready,
+:global([data-theme="light"]) .pg-roadmap-num.is-done,
+:global([data-theme="light"]) .pg-roadmap-num.is-ready,
+:global([data-theme="light"]) .pg-roadmap-num.is-running {
+  color: #167943;
+}
+
+:global([data-theme="light"]) .pg-step-num.is-error {
+  color: #b42323;
 }
 </style>

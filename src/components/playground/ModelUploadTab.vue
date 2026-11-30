@@ -5,7 +5,7 @@
       <span>{{ t.localOnlyBadge }}</span>
     </div>
 
-    <fieldset class="pg-fieldset">
+    <fieldset id="pg-model-upload" class="pg-fieldset">
       <legend class="pg-legend">{{ t.uploadSectionLegend }}</legend>
       <div class="pg-btn-grid">
         <button type="button" class="pg-btn pg-btn-primary" data-test="pg-upload-files-btn" @click="filesInput?.click()">
@@ -55,7 +55,7 @@
       <p v-else class="pg-hint">{{ t.noModelLoaded }}</p>
     </fieldset>
 
-    <fieldset class="pg-fieldset">
+    <fieldset id="pg-model-examples" class="pg-fieldset" data-test="pg-builtin-examples-section">
       <legend class="pg-legend">{{ t.builtinExamplesLegend }}</legend>
       <p class="pg-hint mt-0 mb-2">{{ t.builtinExamplesHint }}</p>
       <div class="pg-example-list">
