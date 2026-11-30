@@ -1625,6 +1625,12 @@ defineExpose({
   height: 100%;
 }
 
+.pg-canvas :deep(canvas) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .pg-hud {
   position: absolute;
   top: 16px;
@@ -1637,6 +1643,7 @@ defineExpose({
   padding: 12px 14px;
   border-radius: var(--radius);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-md);
@@ -1725,6 +1732,7 @@ defineExpose({
   flex-direction: column;
   border-radius: var(--radius);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-md);
@@ -1933,6 +1941,7 @@ defineExpose({
     padding: 14px 16px;
     border-radius: var(--radius);
     background: var(--surface);
+    -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-md);
@@ -2749,13 +2758,61 @@ defineExpose({
 }
 
 @media (max-width: 768px) {
+  .pg-hud {
+    top: 8px;
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    max-width: none;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .pg-hud-row {
+    gap: 6px;
+  }
+
+  .pg-hud-metrics {
+    gap: 8px;
+    font-size: 0.75rem;
+  }
+
   .pg-drawer {
     top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px));
     width: auto;
-    max-height: 54dvh;
+    max-height: min(48dvh, calc(100% - 140px));
+  }
+
+  .pg-drawer.collapsed {
+    top: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px));
+    width: auto;
+  }
+
+  .pg-drawer-header {
+    padding: 10px 12px;
+  }
+
+  .pg-drawer-body {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pg-runtime-toast {
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px));
+    max-width: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .pg-drawer-body :deep(.pg-input),
+  .pg-drawer-body :deep(.pg-select),
+  .pg-drawer-body :deep(.pg-select-cell),
+  .pg-drawer-body :deep(.pg-num-cell) {
+    font-size: 16px;
   }
 }
 

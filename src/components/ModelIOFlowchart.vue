@@ -873,7 +873,7 @@ export default {
 
 .model-io-toggle-mobile {
   position: fixed;
-  left: 12px;
+  left: max(12px, env(safe-area-inset-left, 0px));
   bottom: v-bind(mobileToggleBottom);
   z-index: var(--z-dock-toggle);
   min-height: 40px;
@@ -903,17 +903,28 @@ export default {
 
 .model-io-sheet-dialog:modal {
   position: fixed;
-  inset: auto 12px calc(12px + constant(safe-area-inset-bottom) + var(--vvp-offset-bottom, 0px)) 12px;
-  inset: auto 12px calc(12px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px)) 12px;
-  width: auto;
-  max-height: min(58dvh, calc(100dvh - var(--header-h, 56px) - 24px));
+  inset: auto max(12px, env(safe-area-inset-right, 0px))
+    calc(12px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
+  width: calc(
+    100% - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px))
+  );
+  margin: 0;
+  box-sizing: border-box;
+  max-height: min(
+    58dvh,
+    calc(100dvh - var(--header-h, 56px) - 24px - env(safe-area-inset-bottom, 0px))
+  );
   border-radius: var(--radius);
   overscroll-behavior: contain;
 }
 
 .model-io-sheet-dialog:modal::backdrop {
   background: rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .model-io-toggle {

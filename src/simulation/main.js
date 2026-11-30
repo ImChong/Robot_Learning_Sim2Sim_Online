@@ -93,7 +93,7 @@ export class MuJoCoDemo {
 
     this.currentVisualSettings = getSimulationThemeSettings(this.visualThemeName);
 
-    this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / this.getViewH(), 0.001, 280);
+    this.camera = new THREE.PerspectiveCamera(45, this.getViewW() / this.getViewH(), 0.001, 280);
     this.camera.name = 'PerspectiveCamera';
     this.camera.position.set(3.0, 2.2, 3.0);
     this.scene.add(this.camera);
@@ -106,7 +106,7 @@ export class MuJoCoDemo {
     this.reflectionQuality = 2;
     this.reflectors = [];
     this.renderer.setPixelRatio(this.renderScale);
-    this.renderer.setSize(window.innerWidth, this.getViewH());
+    this.renderer.setSize(this.getViewW(), this.getViewH());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputEncoding = THREE.sRGBEncoding;
@@ -139,6 +139,11 @@ export class MuJoCoDemo {
 
     this._onWindowResizeBound = this.onWindowResize.bind(this);
     window.addEventListener('resize', this._onWindowResizeBound);
+    window.visualViewport?.addEventListener('resize', this._onWindowResizeBound);
+    if (typeof ResizeObserver !== 'undefined' && this.container) {
+      this._containerResizeObserver = new ResizeObserver(this._onWindowResizeBound);
+      this._containerResizeObserver.observe(this.container);
+    }
 
     this._isDocumentHidden = typeof document !== 'undefined' && Boolean(document.hidden);
     this._visibilityResumeResolve = null;
@@ -477,8 +482,11 @@ export class MuJoCoDemo {
 
     if (this._onWindowResizeBound) {
       window.removeEventListener('resize', this._onWindowResizeBound);
+      window.visualViewport?.removeEventListener('resize', this._onWindowResizeBound);
       this._onWindowResizeBound = null;
     }
+    this._containerResizeObserver?.disconnect?.();
+    this._containerResizeObserver = null;
     if (this._onCanvasPointerDownBound && this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('pointerdown', this._onCanvasPointerDownBound);
     }
@@ -895,16 +903,31 @@ export class MuJoCoDemo {
     }
   }
 
+  getViewW() {
+    if (this.container?.clientWidth > 0) {
+      return this.container.clientWidth;
+    }
+    return window.innerWidth;
+  }
+
   getViewH() {
+    if (this.container?.clientHeight > 0) {
+      return this.container.clientHeight;
+    }
     const headerH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 58;
-    return window.innerHeight - headerH;
+    return Math.max(1, window.innerHeight - headerH);
   }
 
   onWindowResize() {
-    this.camera.aspect = window.innerWidth / this.getViewH();
+    if (!this.camera || !this.renderer) {
+      return;
+    }
+    const w = this.getViewW();
+    const h = this.getViewH();
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(this.renderScale);
-    this.renderer.setSize(window.innerWidth, this.getViewH());
+    this.renderer.setSize(w, h);
     this._lastRenderTime = 0;
     this.render();
   }
@@ -913,7 +936,7 @@ export class MuJoCoDemo {
     const clamped = Math.max(0.5, Math.min(2.0, scale));
     this.renderScale = clamped;
     this.renderer.setPixelRatio(this.renderScale);
-    this.renderer.setSize(window.innerWidth, this.getViewH());
+    this.renderer.setSize(this.getViewW(), this.getViewH());
     this._lastRenderTime = 0;
     this.render();
   }

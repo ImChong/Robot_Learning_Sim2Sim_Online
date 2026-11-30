@@ -3942,6 +3942,21 @@ export default {
 </script>
 
 <style scoped>
+#mujoco-container {
+  position: fixed;
+  top: var(--header-h, 56px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+#mujoco-container :deep(canvas) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .parkour-frame-wrap {
   position: fixed;
   top: var(--header-h, 56px);
@@ -4089,8 +4104,8 @@ export default {
 
 .controls-mobile {
   top: auto;
-  right: 12px;
-  left: 12px;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  left: max(12px, env(safe-area-inset-left, 0px));
   bottom: calc(12px + constant(safe-area-inset-bottom) + var(--vvp-offset-bottom, 0px));
   bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px));
   width: auto;
@@ -4418,8 +4433,15 @@ export default {
 @media (max-width: 640px), (max-height: 760px) {
   .global-alerts {
     top: calc(var(--header-h, 56px) + 12px);
-    left: 12px;
-    right: 12px;
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (pointer: coarse) {
+  .controls-mobile :deep(input),
+  .controls-mobile :deep(textarea) {
+    font-size: 16px;
   }
 }
 </style>
