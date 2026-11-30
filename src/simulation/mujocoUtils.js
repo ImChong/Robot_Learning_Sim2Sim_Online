@@ -5,6 +5,7 @@ import { PolicyRunner } from './policyRunner.js';
 import { preloadOnnxModel, releaseCachedOnnxModels } from './onnxHelper.js';
 import { toFloatArray } from './utils/math.js';
 import { disposeObject3D } from './hostDemoLifecycle.js';
+import { createTaskYielder } from '../utils/yieldToMain.js';
 import {
   createWeightedProgressReporter,
   fetchTextCached,
@@ -492,7 +493,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
 
   const mujocoRoot = new THREE.Group();
   mujocoRoot.name = 'MuJoCo Root';
-  parent.scene.add(mujocoRoot);
+  const maybeYield = createTaskYielder(50);
 
   const bodies = {};
   const meshes = {};
@@ -504,6 +505,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
   material.color = new THREE.Color(1, 1, 1);
 
   for (let g = 0; g < model.ngeom; g++) {
+    await maybeYield();
     if (!(model.geom_group[g] < 3)) { continue; }
 
     let b = model.geom_bodyid[g];
@@ -800,6 +802,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
     }
   }
 
+  parent.scene.add(mujocoRoot);
   parent.mujocoRoot = mujocoRoot;
   if (parent.lastSimState) {
     parent.lastSimState.bodies = [];

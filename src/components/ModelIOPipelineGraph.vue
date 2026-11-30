@@ -1,6 +1,16 @@
 <template>
   <div class="pipeline-shell" :class="{ 'pipeline-shell-mobile': isMobile }">
-    <nav v-if="stages.length" class="pipeline-stages" :aria-label="text.stagesAria">
+    <nav
+      v-if="stages.length"
+      ref="stagesNav"
+      class="pipeline-stages"
+      :class="{
+        'more-start': stagesCanScrollStart,
+        'more-end': stagesCanScrollEnd
+      }"
+      :aria-label="text.stagesAria"
+    >
+      <span ref="stagesStartSentinel" class="pipeline-stages-sentinel" aria-hidden="true" />
       <template v-for="(lane, idx) in stages" :key="`stage-${lane.id}`">
         <button
           type="button"
@@ -25,6 +35,7 @@
           aria-hidden="true"
         />
       </template>
+      <span ref="stagesEndSentinel" class="pipeline-stages-sentinel" aria-hidden="true" />
     </nav>
     <p class="pipeline-caption text-caption">
       <template v-if="captionStage">
@@ -446,6 +457,9 @@ export default {
     hoveredLaneId: null,
     hoveredNodeId: null,
     animating: false,
+    stagesCanScrollStart: false,
+    stagesCanScrollEnd: false,
+    stagesObserver: null,
     ZOOM_STEP
   }),
   computed: {
@@ -556,6 +570,9 @@ export default {
     isMobile() {
       this.viewMode = this.focusedLaneId ? 'lane' : 'fit';
       this.scheduleViewportFit();
+    },
+    stages() {
+      this.$nextTick(() => this.setupStagesScrollObserver());
     }
   },
   mounted() {
@@ -567,16 +584,51 @@ export default {
     }
     this.setupViewportHandlers();
     this.scheduleViewportFit();
+    this.setupStagesScrollObserver();
   },
   beforeUnmount() {
     this.teardownViewportHandlers();
     this.resizeObserver?.disconnect();
+    this.stagesObserver?.disconnect();
     if (this._fitRaf) {
       cancelAnimationFrame(this._fitRaf);
     }
     clearTimeout(this._animationTimer);
   },
   methods: {
+    setupStagesScrollObserver() {
+      this.stagesObserver?.disconnect();
+      this.stagesObserver = null;
+      this.stagesCanScrollStart = false;
+      this.stagesCanScrollEnd = false;
+      if (
+        typeof CSS !== 'undefined'
+        && typeof CSS.supports === 'function'
+        && CSS.supports('animation-timeline', 'scroll()')
+      ) {
+        return;
+      }
+      const nav = this.$refs.stagesNav;
+      const startSentinel = this.$refs.stagesStartSentinel;
+      const endSentinel = this.$refs.stagesEndSentinel;
+      if (!nav || !startSentinel || !endSentinel || typeof IntersectionObserver !== 'function') {
+        return;
+      }
+      this.stagesObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.target === startSentinel) {
+              this.stagesCanScrollStart = !entry.isIntersecting;
+            } else if (entry.target === endSentinel) {
+              this.stagesCanScrollEnd = !entry.isIntersecting;
+            }
+          }
+        },
+        { root: nav, threshold: 0.99 }
+      );
+      this.stagesObserver.observe(startSentinel);
+      this.stagesObserver.observe(endSentinel);
+    },
     shouldIgnorePanStart(target) {
       return Boolean(target?.closest?.('.pipeline-node, .pipeline-overlay'));
     },
@@ -1035,7 +1087,40 @@ export default {
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  scroll-padding-inline: 24px;
   padding: 1px 2px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--pipeline-stage-fade-start, 0px),
+    #000 calc(100% - var(--pipeline-stage-fade-end, 0px)),
+    transparent
+  );
+}
+
+.pipeline-stages-sentinel {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.pipeline-stages.more-start {
+  --pipeline-stage-fade-start: 28px;
+}
+
+.pipeline-stages.more-end {
+  --pipeline-stage-fade-end: 28px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .pipeline-stages {
+    animation:
+      pipeline-stages-reveal-start linear both,
+      pipeline-stages-reveal-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0px 28px, calc(100% - 28px) 100%;
+  }
 }
 
 .pipeline-stages::-webkit-scrollbar {
@@ -1639,4 +1724,36 @@ export default {
   }
 }
 
+</style>
+
+<style>
+@property --pipeline-stage-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --pipeline-stage-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes pipeline-stages-reveal-start {
+  from {
+    --pipeline-stage-fade-start: 0px;
+  }
+  to {
+    --pipeline-stage-fade-start: 28px;
+  }
+}
+
+@keyframes pipeline-stages-reveal-end {
+  from {
+    --pipeline-stage-fade-end: 28px;
+  }
+  to {
+    --pipeline-stage-fade-end: 0px;
+  }
+}
 </style>

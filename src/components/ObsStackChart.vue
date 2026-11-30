@@ -26,7 +26,7 @@
         </div>
       </div>
 
-      <div ref="body" class="stack-body" @mouseleave="clearHover">
+      <div ref="body" class="stack-body" @mouseleave="scheduleTooltipClear">
         <section class="stack-section">
           <h4 class="stack-section-title">{{ labels.frameTitle }}</h4>
           <table class="stack-table">
@@ -58,6 +58,8 @@
                       type="button"
                       class="stack-name-btn"
                       :aria-label="`${blockFullName(block)} — ${blockHint(block)}`"
+                      @focus="onHoverBlock(block, $event)"
+                      @blur="scheduleTooltipClear"
                       @click.stop="selectBlock(block)"
                     >
                       <span class="stack-name-text">{{ block.name }}</span>
@@ -101,6 +103,8 @@
                       type="button"
                       class="stack-name-btn"
                       :aria-label="`${block.name} / ${mod.title} — ${moduleHint(mod)}`"
+                      @focus="onHoverModule(block, mod, $event)"
+                      @blur="scheduleTooltipClear"
                       @click.stop="selectModule(mod)"
                     >
                       <span class="stack-subrow-branch" aria-hidden="true">
@@ -167,6 +171,9 @@
                   :aria-label="isBlockProbeable(block) ? `${frame.label} · ${blockFullName(block)} (${blockHint(block)})` : undefined"
                   @mouseenter="onHoverBlock(block, $event, frame)"
                   @mousemove="moveTooltip($event)"
+                  @mouseleave="scheduleTooltipClear"
+                  @focus="isBlockProbeable(block) && onHoverBlock(block, $event, frame)"
+                  @blur="isBlockProbeable(block) && scheduleTooltipClear()"
                   @click="selectBlock(block)"
                 >
                   <span v-if="block.share > 0.16" class="stack-seg-label">{{ block.name }}</span>
@@ -192,7 +199,10 @@
         <div
           v-if="tooltip"
           class="stack-tooltip"
+          role="tooltip"
           :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"
+          @mouseenter="cancelTooltipClear"
+          @mouseleave="scheduleTooltipClear"
         >
           <div class="stack-tooltip-title">{{ tooltip.title }}</div>
           <div class="stack-tooltip-line">{{ tooltip.range }}</div>
@@ -236,6 +246,19 @@ export default {
     hoverBlockId: null,
     tooltip: null
   }),
+  watch: {
+    tooltip(next, prev) {
+      if (next && !prev) {
+        document.addEventListener('keydown', this.onTooltipEscapeKeydown);
+      } else if (!next && prev) {
+        document.removeEventListener('keydown', this.onTooltipEscapeKeydown);
+      }
+    }
+  },
+  beforeUnmount() {
+    clearTimeout(this._tooltipClearTimer);
+    document.removeEventListener('keydown', this.onTooltipEscapeKeydown);
+  },
   computed: {
     activeNodeIdSet() {
       return new Set(this.activeNodeIds);
@@ -317,6 +340,7 @@ export default {
       return Math.max(1.5, (block.size / this.maxBlockSize) * 88);
     },
     onHoverBlock(block, event, frame = null) {
+      this.cancelTooltipClear();
       this.hoverBlockId = block.id;
       const offset = (frame?.offset ?? 0) + block.offset;
       const modules = block.modules ?? [];
@@ -338,6 +362,7 @@ export default {
       this.moveTooltip(event);
     },
     onHoverModule(block, mod, event) {
+      this.cancelTooltipClear();
       this.hoverBlockId = block.id;
       this.tooltip = {
         title: `${mod.title} · ${mod.size}D`,
@@ -359,15 +384,38 @@ export default {
         return;
       }
       const rect = host.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
+      let clientX = Number(event?.clientX);
+      let clientY = Number(event?.clientY);
+      if ((!Number.isFinite(clientX) || (clientX === 0 && clientY === 0)) && event?.currentTarget?.getBoundingClientRect) {
+        const targetRect = event.currentTarget.getBoundingClientRect();
+        clientX = targetRect.left + targetRect.width / 2;
+        clientY = targetRect.top;
+      }
+      const x = clientX - rect.left;
+      const y = clientY - rect.top + (host.scrollTop || 0);
       this.tooltip = {
         ...this.tooltip,
         x: Math.min(Math.max(8, x + 14), Math.max(8, rect.width - 190)),
         y: Math.max(4, y - 52)
       };
     },
+    cancelTooltipClear() {
+      clearTimeout(this._tooltipClearTimer);
+      this._tooltipClearTimer = null;
+    },
+    scheduleTooltipClear() {
+      this.cancelTooltipClear();
+      this._tooltipClearTimer = setTimeout(() => {
+        this.clearHover();
+      }, 120);
+    },
+    onTooltipEscapeKeydown(event) {
+      if (event.key === 'Escape') {
+        this.clearHover();
+      }
+    },
     clearHover() {
+      this.cancelTooltipClear();
       this.hoverBlockId = null;
       this.tooltip = null;
     }
@@ -785,7 +833,7 @@ export default {
   color: var(--stack-ink);
   font-size: 0.6rem;
   line-height: 1.35;
-  pointer-events: none;
+  pointer-events: auto;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 

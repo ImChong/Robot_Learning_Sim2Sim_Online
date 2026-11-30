@@ -913,6 +913,7 @@ import ModelIOFlowchart from '@/components/ModelIOFlowchart.vue';
 import AmpMobileJoystick from '@/components/AmpMobileJoystick.vue';
 import ParkourMobileJoystick from '@/components/ParkourMobileJoystick.vue';
 import { showExternalSourceLinks } from '@/config/siteLinks.js';
+import { createTaskYielder } from '@/utils/yieldToMain.js';
 import {
   clampControlPanelSize,
   loadControlPanelSize,
@@ -2191,8 +2192,10 @@ export default {
       let invalid = 0;
       let failed = 0;
       const prefix = '[new] ';
+      const maybeYield = createTaskYielder(50);
 
       for (const file of fileList) {
+        await maybeYield();
         try {
           // Add a 5MB size limit check to prevent Uncontrolled Resource Consumption (DoS)
           // parsing large JSON files could block the UI thread or cause OOM
