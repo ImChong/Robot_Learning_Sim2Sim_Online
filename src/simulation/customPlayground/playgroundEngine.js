@@ -5,6 +5,7 @@ import { DragStateManager } from '../utils/DragStateManager.js';
 import { Reflector } from '../utils/Reflector.js';
 import { REFLECTION_QUALITY_PRESETS } from '../reflectionQuality.js';
 import { getSimulationThemeSettings, normalizeSimulationThemeName } from '../theme.js';
+import { StudioVisualRig } from '../studioVisuals.js';
 import { getPosition, getQuaternion, toMujocoPos } from '../mujocoUtils.js';
 import {
   clearHostDemoContainer,
@@ -206,23 +207,9 @@ export class CustomPlaygroundEngine {
     this.scene.name = 'CustomPlaygroundScene';
     this.scene.background = new THREE.Color(...this.currentVisualSettings.backgroundRgb);
 
-    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 100);
+    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 280);
     this.camera.position.set(2.4, 1.6, 2.4);
     this.scene.add(this.camera);
-
-    this.ambientLight = new THREE.AmbientLight(0xffffff, this.currentVisualSettings.ambientIntensity);
-    this.scene.add(this.ambientLight);
-
-    this.sonicHemi = new THREE.HemisphereLight(0x6a8aaa, 0x2a3a28, this.currentVisualSettings.sonicHemiIntensity);
-    this.scene.add(this.sonicHemi);
-
-    this.sonicFill = new THREE.DirectionalLight(0x80c0ff, this.currentVisualSettings.sonicFillIntensity);
-    this.sonicFill.position.set(-3, 4, 2);
-    this.scene.add(this.sonicFill);
-
-    this.sonicRim = new THREE.DirectionalLight(0xffffff, this.currentVisualSettings.sonicRimIntensity);
-    this.sonicRim.position.set(-2, 2.5, 4);
-    this.scene.add(this.sonicRim);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(this.renderScale);
@@ -230,8 +217,12 @@ export class CustomPlaygroundEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputEncoding = THREE.sRGBEncoding;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = this.currentVisualSettings.toneMappingExposure ?? 1.04;
     this.container.appendChild(this.renderer.domElement);
+
+    this.studioVisuals = new StudioVisualRig(this.scene, this.renderer, this.camera);
+    this.setVisualTheme(this.visualThemeName);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.45, 0);
@@ -414,19 +405,27 @@ export class CustomPlaygroundEngine {
   setVisualTheme(name) {
     this.visualThemeName = normalizeSimulationThemeName(name);
     this.currentVisualSettings = getSimulationThemeSettings(this.visualThemeName);
-    if (this.scene?.background) {
+    if (!this.scene) return;
+
+    const anchorBodyId = Number.isInteger(this.followBodyId) ? this.followBodyId : 1;
+    const anchorPos = this.lastSimState?.bodies?.[anchorBodyId]?.position ?? this.bodies?.[anchorBodyId]?.position;
+
+    if (this.studioVisuals) {
+      this.studioVisuals.applyTheme(this.visualThemeName, {
+        bodies: this.bodies,
+        obstacleBodyIds: this.obstacleBodyIds,
+        robotBodyIds: this.robotBodyIds,
+        lights: this.lights,
+        reflectors: this.reflectors,
+        isPlayground: true,
+        anchorX: anchorPos?.x ?? 0,
+        anchorZ: anchorPos?.z ?? 0,
+      });
+    } else if (this.scene.background) {
       this.scene.background.setRGB(...this.currentVisualSettings.backgroundRgb);
     }
-    if (this.ambientLight) this.ambientLight.intensity = this.currentVisualSettings.ambientIntensity;
-    if (this.sonicHemi) this.sonicHemi.intensity = this.currentVisualSettings.sonicHemiIntensity;
-    if (this.sonicFill) this.sonicFill.intensity = this.currentVisualSettings.sonicFillIntensity;
-    if (this.sonicRim) this.sonicRim.intensity = this.currentVisualSettings.sonicRimIntensity;
-    for (const [index, light] of Object.entries(this.lights ?? {})) {
-      if (!light) continue;
-      const baseIntensity = this.lightBaseIntensities.get(Number(index)) ?? light.intensity ?? 1;
-      this.lightBaseIntensities.set(Number(index), baseIntensity);
-      light.intensity = baseIntensity * this.currentVisualSettings.lightIntensityScale;
-    }
+
+    this._lastRenderTime = 0;
   }
 
   onWindowResize() {
@@ -716,6 +715,7 @@ export class CustomPlaygroundEngine {
     this._buildThreeSceneFromModel();
     this._indexModelNames();
     this._snapshotBodiesToRenderCache();
+    this.setVisualTheme(this.visualThemeName);
   }
 
   _indexModelNames() {
@@ -944,6 +944,8 @@ export class CustomPlaygroundEngine {
           ...(texture ? { map: texture } : {})
         });
         mesh = new THREE.Mesh(geometry, mat);
+        mesh.userData.__origRgba = [color[0], color[1], color[2], alpha];
+        mesh.userData.__origVisible = true;
       }
 
       mesh.castShadow = type !== mujoco.mjtGeom.mjGEOM_PLANE.value;
@@ -1011,7 +1013,6 @@ export class CustomPlaygroundEngine {
     this.lightBaseIntensities = new Map(
       Object.entries(lights).map(([idx, l]) => [Number(idx), l.intensity ?? 1])
     );
-    this.setVisualTheme(this.visualThemeName);
   }
 
   _frameCameraOnRobot() {
@@ -1552,6 +1553,12 @@ export class CustomPlaygroundEngine {
       grp.updateWorldMatrix();
     }
 
+    const anchorBodyId = Number.isInteger(this.followBodyId) ? this.followBodyId : 1;
+    const anchorPos = this.bodies?.[anchorBodyId]?.position ?? this.lastSimState.bodies[anchorBodyId]?.position;
+    if (anchorPos) {
+      this.studioVisuals?.updateAnchor(anchorPos.x, anchorPos.z, this.reflectors);
+    }
+
     for (let l = 0; l < this.lastSimState.lights.length; l++) {
       const cached = this.lastSimState.lights[l];
       const light = this.lights[l];
@@ -1629,6 +1636,8 @@ export class CustomPlaygroundEngine {
     this.reflectors = [];
 
     this.controls?.dispose?.();
+    this.studioVisuals?.dispose?.();
+    this.studioVisuals = null;
     disposeObject3D(this.scene);
     disposeWebGLRenderer(this.renderer);
     this.renderer = null;

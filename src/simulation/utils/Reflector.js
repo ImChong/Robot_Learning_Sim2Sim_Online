@@ -1,16 +1,16 @@
 import {
-	Color,
 	Matrix4,
 	Mesh,
 	PerspectiveCamera,
 	Plane,
+	Vector2,
 	Vector3,
 	Vector4,
 	WebGLRenderTarget,
 	HalfFloatType,
 	NoToneMapping,
 	LinearEncoding,
-    MeshPhysicalMaterial
+	MeshPhysicalMaterial
 } from 'three';
 
 class Reflector extends Mesh {
@@ -26,13 +26,18 @@ class Reflector extends Mesh {
 
 		const scope = this;
 
-		const color = ( options.color !== undefined ) ? new Color( options.color ) : new Color( 0x7F7F7F );
 		const textureWidth = options.textureWidth || 512;
 		const textureHeight = options.textureHeight || 512;
 		const clipBias = options.clipBias || 0;
-		const shader = options.shader || Reflector.ReflectorShader;
 		const multisample = ( options.multisample !== undefined ) ? options.multisample : 4;
-        const blendTexture = options.texture || undefined;
+		const blendTexture = options.texture || undefined;
+		const reflectivity = ( options.reflectivity !== undefined ) ? options.reflectivity : 0.13;
+		const fadeNear = ( options.fadeNear !== undefined ) ? options.fadeNear : 1.0;
+		const fadeFar = ( options.fadeFar !== undefined ) ? options.fadeFar : 12.0;
+		const roughness = ( options.roughness !== undefined ) ? options.roughness : 0.78;
+		const metalness = ( options.metalness !== undefined ) ? options.metalness : 0.0;
+		const envMapIntensity = ( options.envMapIntensity !== undefined ) ? options.envMapIntensity : 0.08;
+		const fogEnabled = options.fog !== undefined ? Boolean( options.fog ) : true;
 
 		//
 
@@ -55,38 +60,60 @@ class Reflector extends Mesh {
 		this._multisample = multisample;
 		this._renderTarget = new WebGLRenderTarget( textureWidth, textureHeight, { samples: multisample, type: HalfFloatType } );
 
-		this.material = new MeshPhysicalMaterial( { map: blendTexture });
-		this.material.uniforms = { tDiffuse     : { value: this._renderTarget.texture },
-								   textureMatrix: { value: textureMatrix        }};
-        this.material.onBeforeCompile = ( shader ) => {
+		const sharedUniforms = {
+			tDiffuse: { value: this._renderTarget.texture },
+			textureMatrix: { value: textureMatrix },
+			uReflectivity: { value: reflectivity },
+			uFadeNear: { value: fadeNear },
+			uFadeFar: { value: fadeFar },
+			uAnchorXZ: { value: new Vector2( 0, 0 ) }
+		};
+		this._uniforms = sharedUniforms;
 
-			// Vertex Shader: Set Vertex Positions to the Unwrapped UV Positions
-            let bodyStart	= shader.vertexShader.indexOf( 'void main() {' );
+		this.material = new MeshPhysicalMaterial( {
+			map: blendTexture,
+			roughness,
+			metalness,
+			envMapIntensity,
+			fog: fogEnabled
+		} );
+		this.material.uniforms = sharedUniforms;
+		this.material.customProgramCacheKey = () => 'sim2sim-reflector-v1';
+		this.material.onBeforeCompile = ( shader ) => {
+
+			let bodyStart = shader.vertexShader.indexOf( 'void main() {' );
 			shader.vertexShader =
-                shader.vertexShader.slice(0, bodyStart) +
-                '\nuniform mat4 textureMatrix;\nvarying vec4 vUv3;\n' +
-				shader.vertexShader.slice( bodyStart - 1, - 1 ) +
-				'	vUv3 = textureMatrix * vec4( position, 1.0 ); }';
+				shader.vertexShader.slice( 0, bodyStart ) +
+				'\nuniform mat4 textureMatrix;\nvarying vec4 vUv3;\nvarying vec3 vFloorWorldPos;\n' +
+				shader.vertexShader.slice( bodyStart ).replace(
+					/}\s*$/,
+					'\n\tvUv3 = textureMatrix * vec4( position, 1.0 );\n\tvFloorWorldPos = ( modelMatrix * vec4( position, 1.0 ) ).xyz;\n}'
+				);
 
-			// Fragment Shader: Set Pixels to 9-tap box blur the current frame's Shadows
-			bodyStart	= shader.fragmentShader.indexOf( 'void main() {' );
-			shader.fragmentShader =
-				//'#define USE_UV\n' +
-                '\nuniform sampler2D tDiffuse; \n varying vec4 vUv3;\n' +
-				shader.fragmentShader.slice( 0, bodyStart ) +
-				shader.fragmentShader.slice( bodyStart - 1, - 1 ) +
-					`	gl_FragColor = vec4( mix( texture2DProj( tDiffuse,  vUv3 ).rgb, gl_FragColor.rgb , 0.5), 1.0 );
-				}`;
+			bodyStart = shader.fragmentShader.indexOf( 'void main() {' );
+			const prefix =
+				'\nuniform sampler2D tDiffuse;\nuniform float uReflectivity;\nuniform float uFadeNear;\nuniform float uFadeFar;\nuniform vec2 uAnchorXZ;\nvarying vec4 vUv3;\nvarying vec3 vFloorWorldPos;\n';
+			const mainBody = shader.fragmentShader.slice( bodyStart ).replace(
+				'#include <tonemapping_fragment>',
+				`vec4 reflSample = texture2DProj( tDiffuse, vUv3 );
+				float distXZ = length( vFloorWorldPos.xz - uAnchorXZ );
+				float reflFade = smoothstep( uFadeFar, uFadeNear, distXZ );
+				float reflMask = clamp( uReflectivity * reflFade, 0.0, 0.5 );
+				gl_FragColor.rgb = mix( gl_FragColor.rgb, reflSample.rgb, reflMask );
+				#include <tonemapping_fragment>`
+			);
+			shader.fragmentShader = shader.fragmentShader.slice( 0, bodyStart ) + prefix + mainBody;
 
-			// Set the LightMap Accumulation Buffer
-			shader.uniforms.tDiffuse = { value: scope._renderTarget.texture };
-			shader.uniforms.textureMatrix = { value: textureMatrix };
+			shader.uniforms.tDiffuse = sharedUniforms.tDiffuse;
+			shader.uniforms.textureMatrix = sharedUniforms.textureMatrix;
+			shader.uniforms.uReflectivity = sharedUniforms.uReflectivity;
+			shader.uniforms.uFadeNear = sharedUniforms.uFadeNear;
+			shader.uniforms.uFadeFar = sharedUniforms.uFadeFar;
+			shader.uniforms.uAnchorXZ = sharedUniforms.uAnchorXZ;
 			this.material.uniforms = shader.uniforms;
-
-			// Set the new Shader to this
 			this.material.userData.shader = shader;
-        };
-        this.receiveShadow = true;
+		};
+		this.receiveShadow = true;
 
 
 		this.onBeforeRender = function ( renderer, scene, camera ) {
@@ -212,6 +239,67 @@ class Reflector extends Mesh {
 
 		};
 
+		this.setReflectivity = function ( value ) {
+
+			sharedUniforms.uReflectivity.value = Number.isFinite( value ) ? value : 0.13;
+
+		};
+
+		this.setFadeRange = function ( nearDist, farDist ) {
+
+			if ( Number.isFinite( nearDist ) ) {
+				sharedUniforms.uFadeNear.value = nearDist;
+			}
+			if ( Number.isFinite( farDist ) ) {
+				sharedUniforms.uFadeFar.value = farDist;
+			}
+
+		};
+
+		this.setAnchorXZ = function ( x, z ) {
+
+			sharedUniforms.uAnchorXZ.value.set(
+				Number.isFinite( x ) ? x : 0,
+				Number.isFinite( z ) ? z : 0
+			);
+
+		};
+
+		this.setFloorAppearance = function ( {
+			texture,
+			roughness: nextRoughness,
+			metalness: nextMetalness,
+			reflectivity: nextReflectivity,
+			envMapIntensity: nextEnvMapIntensity,
+			fog: nextFog,
+			fadeNear: nextFadeNear,
+			fadeFar: nextFadeFar
+		} = {} ) {
+
+			if ( texture !== undefined ) {
+				scope.material.map = texture;
+			}
+			if ( Number.isFinite( nextRoughness ) ) {
+				scope.material.roughness = nextRoughness;
+			}
+			if ( Number.isFinite( nextMetalness ) ) {
+				scope.material.metalness = nextMetalness;
+			}
+			if ( Number.isFinite( nextEnvMapIntensity ) ) {
+				scope.material.envMapIntensity = nextEnvMapIntensity;
+			}
+			if ( typeof nextFog === 'boolean' ) {
+				scope.material.fog = nextFog;
+			}
+			if ( Number.isFinite( nextReflectivity ) ) {
+				scope.setReflectivity( nextReflectivity );
+			}
+			scope.setFadeRange( nextFadeNear, nextFadeFar );
+			scope.material.color.setRGB( 1, 1, 1 );
+			scope.material.needsUpdate = true;
+
+		};
+
 		this.setReflectionQuality = function ( textureSize, multisample ) {
 
 			const size = Math.max( 64, Math.min( 1024, Math.round( textureSize ) ) );
@@ -225,7 +313,7 @@ class Reflector extends Mesh {
 			scope._multisample = samples;
 			scope._renderTarget = new WebGLRenderTarget( size, size, { samples: samples, type: HalfFloatType } );
 
-			scope.material.uniforms.tDiffuse.value = scope._renderTarget.texture;
+			sharedUniforms.tDiffuse.value = scope._renderTarget.texture;
 			const compiled = scope.material.userData.shader;
 			if ( compiled?.uniforms?.tDiffuse ) {
 				compiled.uniforms.tDiffuse.value = scope._renderTarget.texture;
