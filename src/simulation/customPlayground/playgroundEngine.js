@@ -14,6 +14,7 @@ import {
   unmountMujocoWorkingDirectory
 } from '../hostDemoLifecycle.js';
 import { composePlaygroundSceneXml } from './sceneComposer.js';
+import { UNUSED_JOINT_VALUE } from './customObsEngine.js';
 import { CustomPolicyRunner } from './customPolicyRunner.js';
 import { eulerDegToQuat, quatToEulerDeg, threeToMujocoPos, threeToMujocoQuat } from './mathUtils.js';
 
@@ -79,6 +80,9 @@ export class CustomPlaygroundEngine {
     this.bodyIdByName = new Map();
     this.jointNamesMJC = [];
     this.jointIdByName = new Map();
+    this.robotJointIndexByName = new Map();
+    this.allRobotJointQposAdr = [];
+    this.allRobotJointQvelAdr = [];
     this.geomBodyId = null;
     this.obstacleBodyIds = new Set();
     this.robotBodyIds = new Set();
@@ -132,6 +136,9 @@ export class CustomPlaygroundEngine {
     this._cachedState = {
       jointPos: null,
       jointVel: null,
+      allRobotJointPos: null,
+      allRobotJointVel: null,
+      robotJointIndexByName: this.robotJointIndexByName,
       rootPos: new Float32Array(3),
       rootQuat: new Float32Array([1, 0, 0, 0]),
       rootAngVel: new Float32Array(3),
@@ -693,20 +700,34 @@ export class CustomPlaygroundEngine {
     const namesArray = new Uint8Array(this.model.names);
     this.jointNamesMJC = [];
     this.jointIdByName.clear();
+    this.robotJointIndexByName.clear();
+    this.allRobotJointQposAdr = [];
+    this.allRobotJointQvelAdr = [];
     this.robotFreeJointQposAdr = -1;
     this.robotFreeJointQvelAdr = -1;
     const freeType = this.mujoco.mjtJoint.mjJNT_FREE.value;
+    const ballType = this.mujoco.mjtJoint.mjJNT_BALL.value;
     for (let j = 0; j < this.model.njnt; j++) {
       const name = decodeCString(namesArray, this.model.name_jntadr[j]);
       this.jointNamesMJC.push(name);
       if (name) this.jointIdByName.set(name, j);
+      const jType = this.model.jnt_type[j];
       if (
         this.robotFreeJointQposAdr < 0
-        && this.model.jnt_type[j] === freeType
+        && jType === freeType
         && !name.startsWith('pg_obs_fj_')
       ) {
         this.robotFreeJointQposAdr = this.model.jnt_qposadr[j];
         this.robotFreeJointQvelAdr = this.model.jnt_dofadr[j];
+      } else if (
+        name
+        && !name.startsWith('pg_obs_fj_')
+        && jType !== freeType
+        && jType !== ballType
+      ) {
+        this.robotJointIndexByName.set(name, this.allRobotJointQposAdr.length);
+        this.allRobotJointQposAdr.push(this.model.jnt_qposadr[j]);
+        this.allRobotJointQvelAdr.push(this.model.jnt_dofadr[j]);
       }
     }
 
@@ -1013,6 +1034,17 @@ export class CustomPlaygroundEngine {
 
     for (let i = 0; i < mappings.length; i++) {
       const m = mappings[i];
+      if (m.robotJointName === UNUSED_JOINT_VALUE) {
+        this.qposAdrPolicy.push(-1);
+        this.qvelAdrPolicy.push(-1);
+        this.ctrlAdrPolicy.push(-1);
+        this.kpPolicy[i] = 0;
+        this.kdPolicy[i] = 0;
+        this.effortLimitPolicy[i] = 0;
+        this.ctrlMinPolicy[i] = -Infinity;
+        this.ctrlMaxPolicy[i] = Infinity;
+        continue;
+      }
       const jntIdx = this.jointIdByName.get(m.robotJointName);
       if (jntIdx === undefined) {
         throw new Error(`Robot joint "${m.robotJointName}" not found in compiled MuJoCo model`);
@@ -1068,7 +1100,10 @@ export class CustomPlaygroundEngine {
     }
 
     for (let i = 0; i < this.numActions; i++) {
-      qpos[this.qposAdrPolicy[i]] = Number(policyConfig.jointMappings[i]?.defaultPos) || 0;
+      const qa = this.qposAdrPolicy[i];
+      if (qa >= 0) {
+        qpos[qa] = Number(policyConfig.jointMappings[i]?.defaultPos) || 0;
+      }
     }
     qvel.fill(0);
     this.mujoco.mj_forward(this.model, this.data);
@@ -1156,9 +1191,24 @@ export class CustomPlaygroundEngine {
     const jp = this._cachedState.jointPos;
     const jv = this._cachedState.jointVel;
     for (let i = 0; i < this.numActions; i++) {
-      jp[i] = qpos[this.qposAdrPolicy[i]];
-      jv[i] = qvel[this.qvelAdrPolicy[i]];
+      const qa = this.qposAdrPolicy[i];
+      const va = this.qvelAdrPolicy[i];
+      jp[i] = qa >= 0 ? qpos[qa] : 0;
+      jv[i] = va >= 0 ? qvel[va] : 0;
     }
+
+    const totalRobotJoints = this.allRobotJointQposAdr.length;
+    if (!this._cachedState.allRobotJointPos || this._cachedState.allRobotJointPos.length !== totalRobotJoints) {
+      this._cachedState.allRobotJointPos = new Float32Array(totalRobotJoints);
+      this._cachedState.allRobotJointVel = new Float32Array(totalRobotJoints);
+    }
+    const allPos = this._cachedState.allRobotJointPos;
+    const allVel = this._cachedState.allRobotJointVel;
+    for (let i = 0; i < totalRobotJoints; i++) {
+      allPos[i] = qpos[this.allRobotJointQposAdr[i]];
+      allVel[i] = qvel[this.allRobotJointQvelAdr[i]];
+    }
+    this._cachedState.robotJointIndexByName = this.robotJointIndexByName;
 
     const hasFree = this.robotFreeJointQposAdr >= 0 && this.robotFreeJointQvelAdr >= 0;
     if (hasFree) {
@@ -1205,6 +1255,7 @@ export class CustomPlaygroundEngine {
     if (this.useMujocoPositionActuator) {
       for (let i = 0; i < this.numActions; i++) {
         const adr = this.ctrlAdrPolicy[i];
+        if (adr < 0) continue;
         let val = targets ? targets[i] : 0;
         const min = this.ctrlMinPolicy[i];
         const max = this.ctrlMaxPolicy[i];
@@ -1218,6 +1269,7 @@ export class CustomPlaygroundEngine {
       const qAdr = this.qposAdrPolicy[i];
       const vAdr = this.qvelAdrPolicy[i];
       const cAdr = this.ctrlAdrPolicy[i];
+      if (qAdr < 0 || vAdr < 0 || cAdr < 0) continue;
       const qTarget = targets ? targets[i] : 0;
       let torque = this.kpPolicy[i] * (qTarget - qpos[qAdr]) - this.kdPolicy[i] * qvel[vAdr];
       const eff = this.effortLimitPolicy[i];

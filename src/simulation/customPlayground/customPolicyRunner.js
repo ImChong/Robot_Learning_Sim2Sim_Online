@@ -14,6 +14,15 @@ export class CustomPolicyRunner {
     const inputInfo = onnxInfo?.inputs?.find((i) => i.name === this.inputTensorName) ?? onnxInfo?.inputs?.[0];
     this.inputRank = Array.isArray(inputInfo?.shape) && inputInfo.shape.length === 1 ? 1 : 2;
 
+    this.outputStackLength = Math.max(1, Math.floor(Number(policyConfig.outputStackLength) || 1));
+    this.outputStackLayout = policyConfig.outputStackLayout === 'channel_major' ? 'channel_major' : 'frame_major';
+    this.outputChunkMode = ['use_first', 'use_last', 'execute_chunk'].includes(policyConfig.outputChunkMode)
+      ? policyConfig.outputChunkMode
+      : 'use_first';
+    this.expectedOutputLength = this.numActions * this.outputStackLength;
+    this._chunkBuffer = new Float32Array(this.expectedOutputLength);
+    this._chunkStepIndex = this.outputStackLength;
+
     this.actionClip = typeof policyConfig.actionClip === 'number' && Number.isFinite(policyConfig.actionClip)
       ? Math.abs(policyConfig.actionClip)
       : 10.0;
@@ -90,6 +99,8 @@ export class CustomPolicyRunner {
     }
     this.targetJointPos.set(this.defaultJointPos);
     this.assembler.reset(state, options);
+    this._chunkBuffer.fill(0);
+    this._chunkStepIndex = this.outputStackLength;
     this._inputTensor = null;
     this._inputTensorDim = 0;
   }
@@ -115,31 +126,58 @@ export class CustomPolicyRunner {
     this.isInferencing = true;
     try {
       const obsVector = this.assembler.compute(state);
-      const tensor = this._getOrCreateTensor(obsVector);
+      let frameIdx = 0;
+      const canReuseChunk = (
+        this.outputStackLength > 1
+        && this.outputChunkMode === 'execute_chunk'
+        && this._chunkStepIndex < this.outputStackLength
+      );
 
-      const inputName = this.session.inputNames.includes(this.inputTensorName)
-        ? this.inputTensorName
-        : this.session.inputNames[0];
-      const outputName = this.session.outputNames.includes(this.outputTensorName)
-        ? this.outputTensorName
-        : this.session.outputNames[0];
+      if (canReuseChunk) {
+        frameIdx = this._chunkStepIndex;
+        this._chunkStepIndex += 1;
+      } else {
+        const tensor = this._getOrCreateTensor(obsVector);
 
-      const outputs = await this.session.run({ [inputName]: tensor });
-      const actionTensor = outputs[outputName];
-      const actionData = actionTensor?.data;
+        const inputName = this.session.inputNames.includes(this.inputTensorName)
+          ? this.inputTensorName
+          : this.session.inputNames[0];
+        const outputName = this.session.outputNames.includes(this.outputTensorName)
+          ? this.outputTensorName
+          : this.session.outputNames[0];
 
-      if (!actionData || actionData.length !== this.numActions) {
-        throw new Error(
-          `Policy output "${outputName}" length ${actionData?.length ?? 0} does not match mapped joint count ${this.numActions}`
-        );
+        const outputs = await this.session.run({ [inputName]: tensor });
+        const actionTensor = outputs[outputName];
+        const actionData = actionTensor?.data;
+
+        if (!actionData || actionData.length !== this.expectedOutputLength) {
+          throw new Error(
+            `Policy output "${outputName}" length ${actionData?.length ?? 0} does not match expected ${this.expectedOutputLength} (${this.numActions} joints × ${this.outputStackLength} stack)`
+          );
+        }
+
+        this._chunkBuffer.set(actionData);
+        if (this.outputStackLength <= 1 || this.outputChunkMode === 'use_first') {
+          frameIdx = 0;
+          this._chunkStepIndex = this.outputStackLength;
+        } else if (this.outputChunkMode === 'use_last') {
+          frameIdx = this.outputStackLength - 1;
+          this._chunkStepIndex = this.outputStackLength;
+        } else {
+          frameIdx = 0;
+          this._chunkStepIndex = 1;
+        }
       }
 
-      this.lastRawAction.set(actionData);
       const clip = this.actionClip;
       for (let i = 0; i < this.numActions; i++) {
-        const val = Number(actionData[i]);
+        const bufIdx = this.outputStackLayout === 'channel_major'
+          ? (i * this.outputStackLength + frameIdx)
+          : (frameIdx * this.numActions + i);
+        const val = Number(this._chunkBuffer[bufIdx]);
+        this.lastRawAction[i] = val;
         if (!Number.isFinite(val)) {
-          throw new Error(`Policy "${this.policyConfig.name}" produced non-finite action at index ${i}`);
+          throw new Error(`Policy "${this.policyConfig.name}" produced non-finite action at index ${bufIdx}`);
         }
         const clipped = clip > 0 ? Math.max(-clip, Math.min(clip, val)) : val;
         this.lastClippedAction[i] = clipped;
