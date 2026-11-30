@@ -11,6 +11,13 @@
       <div class="pg-guide-pills">
         <span class="pg-guide-badge">{{ t.guideBadgeLabel }}</span>
         <span class="pg-guide-counter pg-mono" data-test="pg-guide-counter">{{ stepCounterText }}</span>
+        <span
+          v-if="currentWorkflowStep"
+          class="pg-guide-live-status"
+          :class="`is-${currentWorkflowStep.status}`"
+        >
+          {{ currentWorkflowStep.statusBadgeText }}
+        </span>
       </div>
       <button
         type="button"
@@ -31,12 +38,21 @@
         v-for="(step, idx) in steps"
         :key="step.id"
         type="button"
-        :class="['pg-guide-dot', { active: idx === stepIndex }]"
+        :class="[
+          'pg-guide-dot',
+          {
+            active: idx === stepIndex,
+            done: isStepDone(step.id)
+          }
+        ]"
         :aria-label="t[step.titleKey]"
         :aria-current="idx === stepIndex ? 'step' : undefined"
         :data-test="`pg-guide-dot-${idx}`"
         @click="$emit('update:stepIndex', idx)"
-      ></button>
+      >
+        <i v-if="isStepDone(step.id)" class="ph ph-check" aria-hidden="true"></i>
+        <span v-else>{{ idx + 1 }}</span>
+      </button>
     </div>
 
     <div class="pg-guide-actions">
@@ -92,7 +108,8 @@ import { PLAYGROUND_GUIDE_STEPS } from './guideSteps.js';
 const props = defineProps({
   open: { type: Boolean, default: false },
   stepIndex: { type: Number, default: 0 },
-  t: { type: Object, required: true }
+  t: { type: Object, required: true },
+  workflow: { type: Object, default: null }
 });
 
 const emit = defineEmits(['update:stepIndex', 'dismiss']);
@@ -103,7 +120,13 @@ const finishBtnRef = ref(null);
 
 const steps = PLAYGROUND_GUIDE_STEPS;
 const currentStep = computed(() => steps[props.stepIndex] ?? steps[0]);
+const currentWorkflowStep = computed(() => props.workflow?.stepsById?.[currentStep.value?.id] ?? null);
 const isLastStep = computed(() => props.stepIndex >= steps.length - 1);
+
+function isStepDone(stepId) {
+  const st = props.workflow?.stepsById?.[stepId]?.status;
+  return st === 'done' || st === 'running';
+}
 
 const stepCounterText = computed(() => (
   (props.t.guideStepCounter || 'Step {current} / {total}')
@@ -211,8 +234,35 @@ function onDialogClose() {
 
 .pg-guide-pills {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.pg-guide-live-status {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.pg-guide-live-status.is-done,
+.pg-guide-live-status.is-running,
+.pg-guide-live-status.is-ready {
+  border-color: rgba(56, 178, 108, 0.45);
+  color: #4bd184;
+}
+
+.pg-guide-live-status.is-error {
+  border-color: rgba(235, 87, 87, 0.45);
+  color: #ff8c8c;
+}
+
+.pg-guide-live-status.is-todo {
+  border-color: rgba(235, 179, 58, 0.45);
+  color: #f3c663;
 }
 
 .pg-guide-badge {
@@ -271,24 +321,37 @@ function onDialogClose() {
 .pg-guide-dots {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 14px;
 }
 
 .pg-guide-dot {
-  width: 22px;
-  height: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--border-strong, rgba(255, 255, 255, 0.2));
+  background: var(--bg-alt, rgba(255, 255, 255, 0.05));
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, width 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pg-guide-dot.done {
+  border-color: rgba(56, 178, 108, 0.55);
+  background: rgba(56, 178, 108, 0.16);
+  color: #4bd184;
 }
 
 .pg-guide-dot.active {
-  width: 34px;
   background: var(--accent, #7aa7ee);
+  border-color: var(--accent, #7aa7ee);
+  color: #111622;
 }
 
 .pg-guide-actions {
@@ -333,5 +396,20 @@ function onDialogClose() {
   background: var(--accent, #7aa7ee);
   border-color: var(--accent, #7aa7ee);
   color: #111622;
+}
+
+:global([data-theme="light"]) .pg-guide-live-status.is-done,
+:global([data-theme="light"]) .pg-guide-live-status.is-running,
+:global([data-theme="light"]) .pg-guide-live-status.is-ready,
+:global([data-theme="light"]) .pg-guide-dot.done {
+  color: #167943;
+}
+
+:global([data-theme="light"]) .pg-guide-live-status.is-error {
+  color: #b42323;
+}
+
+:global([data-theme="light"]) .pg-guide-live-status.is-todo {
+  color: #935b00;
 }
 </style>
