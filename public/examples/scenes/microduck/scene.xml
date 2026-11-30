@@ -1,4 +1,5 @@
 <mujoco model="scene">
+    <option timestep="0.005" />
     <include file="robot_allcollisions.xml" />
 
     <visual>
@@ -15,15 +16,27 @@
             markrgb="0.8 0.8 0.8" width="300" height="300" />
         <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5"
             reflectance="0.2" />
+        <material name="arena_wall" rgba="0.55 0.65 0.78 0.28" />
+        <material name="kick_ball" rgba="0.98 0.48 0.08 1" />
     </asset>
 
     <worldbody>
         <light pos="0 0 3.5" dir="0 0 -1" directional="true" />
         <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane" material="groundplane" />
+        <!-- 3m x 3m arena curbs matching Microduck Sandbox bounds (ARENA_HALF = 1.5m) -->
+        <geom name="wall_px" type="box" pos="1.525 0 0.09" size="0.025 1.55 0.09" material="arena_wall" />
+        <geom name="wall_nx" type="box" pos="-1.525 0 0.09" size="0.025 1.55 0.09" material="arena_wall" />
+        <geom name="wall_py" type="box" pos="0 1.525 0.09" size="1.55 0.025 0.09" material="arena_wall" />
+        <geom name="wall_ny" type="box" pos="0 -1.525 0.09" size="1.55 0.025 0.09" material="arena_wall" />
+        <!-- Real MuJoCo kickable ball appended after robot so trunk freejoint stays at qpos[0..6] -->
+        <body name="ball" pos="0.32 0 0.05">
+            <freejoint name="ball_freejoint" />
+            <geom name="ball_geom" type="sphere" size="0.05" mass="0.03"
+                friction="0.4 0.01 0.003" solref="0.03 0.4" condim="6" material="kick_ball" />
+        </body>
     </worldbody>
     <keyframe>
-        <key name="INIT" qpos="0 0 0.12 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" ctrl="0 0 0 0 0 0 0 0 0 0 0 0 0 0"/>
-        <!-- <key name="STAND" qpos="0 0 0.12 1 0 0 0 0 -0.0873 -0.5236 0 0.5236 0.3491 -0.3491 0 0 0 0.0873 0.5236 0 -0.5236" ctrl="0 -0.0873 -0.5236 0 0.5236 0.3491 -0.3491 0 0 0 0.0873 0.5236 0 -0.5236"/> -->
+        <key name="INIT" qpos="0 0 0.12 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.32 0 0.05 1 0 0 0" ctrl="0 0 0 0 0 0 0 0 0 0 0 0 0 0"/>
         <!-- STAND2: trunk shifted ~5mm forward (CoM over ankle axis). Leg pitch
              leaned forward vs old STAND: hip_pitch 30->26.24deg, ankle 30->25.95deg,
              knee 0->0.28deg. -->
@@ -32,7 +45,8 @@
 
         0 -0.08726646259971647 -0.457924 -0.004940 0.452984
         0.3490658503988659 0.3490658503988659 0 0
-        0 0.08726646259971647 0.457924 0.004940 -0.452984"
+        0 0.08726646259971647 0.457924 0.004940 -0.452984
+        0.32 0 0.05 1 0 0 0"
          ctrl="
         0 -0.08726646259971647 -0.457924 -0.004940 0.452984
         0.3490658503988659 0.3490658503988659 0 0
@@ -42,7 +56,8 @@
         0 0 0.07 1 0 0 0 
         0 0 -0.5236 1.0472 
         0 0.5 1.6 0 
-        0 0 0 0.5236 -1.0472 0" ctrl="
+        0 0 0 0.5236 -1.0472 0
+        0.32 0 0.05 1 0 0 0" ctrl="
         0 0 -0.5236 1.0472 0 
         0.5 1.6 0 0 0 
         0 0.5236 -1.0472 0"/>
@@ -50,7 +65,8 @@
         0 0 0.07 1 0 0 0 
         0 0 1.57 1.57 0 
         1 1 0 0 0 
-        0 -1.57 -1.57 0" ctrl="
+        0 -1.57 -1.57 0
+        0.32 0 0.05 1 0 0 0" ctrl="
         0 0 1.57 1.57 0 
         1 1 0 0 
         0 0 -1.57 -1.57 0"/>

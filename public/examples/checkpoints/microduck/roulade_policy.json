@@ -47,6 +47,7 @@
     ]
   },
   "obs_joint_pos_relative": true,
+  "obs_ang_vel_sensor": "imu_ang_vel",
   "policy_kind": "microduck",
   "policy_joint_names": [
     "left_hip_yaw",
@@ -137,7 +138,7 @@
     "root_pos": [
       0,
       0,
-      0.125
+      0.12
     ],
     "root_quat": [
       1,

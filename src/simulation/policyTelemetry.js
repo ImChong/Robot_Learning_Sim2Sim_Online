@@ -15,6 +15,10 @@ const OBS_META = {
     en: 'Velocity command $[v_x, v_y, \\omega_z]$ (3)',
     zh: '速度指令 $[v_x, v_y, \\omega_z]$ (3)'
   },
+  Command13: {
+    en: 'Microduck 13D command $[v_x, v_y, \\omega_z,\\ \\text{head}(4),\\ \\text{body}(6)]$',
+    zh: 'Microduck 13 维指令 $[v_x, v_y, \\omega_z,\\ \\text{head}(4),\\ \\text{body}(6)]$'
+  },
   JointPos: {
     en: 'Joint position history ($q - q_0$ if relative joints are enabled)',
     zh: '关节位置历史（若启用相对化则为 $q - q_0$）'

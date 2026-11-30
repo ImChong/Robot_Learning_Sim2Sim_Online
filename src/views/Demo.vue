@@ -12,9 +12,11 @@
     :show-knockdown="isAmpPolicy"
     :stick-disabled="isMicroduckPolicy && !isMicroduckWalk"
     :state-buttons="microduckJoystickStates"
+    :action-buttons="microduckJoystickActions"
     @command="onAmpJoystickCommand"
     @knockdown="onKnockdownTest"
     @state="onMicroduckJoystickState"
+    @action="onMicroduckJoystickAction"
   />
   <ParkourMobileJoystick
     v-if="showParkourJoystick"
@@ -325,21 +327,79 @@
             <v-icon icon="ph-github-logo" class="mr-2"></v-icon>
             Microduck Sim2Sim training code
           </v-btn>
+          <div class="microduck-status-card mb-3" data-test="microduck-status">
+            <div class="microduck-status-row">
+              <v-chip size="x-small" color="primary" variant="flat" class="microduck-mode-chip">
+                {{ microduckModeBadge }}
+              </v-chip>
+              <v-chip
+                v-if="microduckGamepadConnected"
+                size="x-small"
+                color="secondary"
+                variant="tonal"
+                data-test="microduck-gamepad-badge"
+              >
+                <v-icon icon="ph-game-controller" size="14" class="mr-1"></v-icon>
+                {{ t.microduckGamepadConnected }}
+              </v-chip>
+              <span class="text-caption text-medium-emphasis microduck-onnx-name">
+                {{ microduckActiveOnnxName }}
+              </span>
+            </div>
+            <div class="text-caption microduck-telemetry-line">
+              <span>{{ microduckCommandSummary }}</span>
+              <span class="text-medium-emphasis">{{ microduckTimingSummary }}</span>
+            </div>
+          </div>
           <span class="status-name">{{ t.microduckStateMachine }}</span>
           <div class="microduck-state-grid mt-2" role="group" :aria-label="t.microduckStateMachine">
             <v-btn
-              v-for="item in microduckStateItems"
+              v-for="item in microduckCoreStateItems"
               :key="item.value"
               :color="item.active ? 'primary' : 'secondary'"
               :variant="item.active ? 'flat' : 'tonal'"
               size="small"
               :data-test="`microduck-state-${item.value}`"
               :aria-pressed="item.active ? 'true' : 'false'"
-              :disabled="state !== 1 || microduckStateSwitching"
+              :loading="microduckSwitchingTarget === item.value"
+              :disabled="state !== 1 || microduckStateSwitching || item.disabled"
+              @mouseenter="prefetchMicroduckState(item.value)"
+              @focus="prefetchMicroduckState(item.value)"
               @click="switchMicroduckState(item.value)"
             >
               <v-icon :icon="item.icon" class="mr-1"></v-icon>
               {{ item.title }}
+            </v-btn>
+          </div>
+          <span class="status-name mt-3 d-block">{{ t.microduckActionsTitle }}</span>
+          <div class="microduck-action-grid mt-2" role="group" :aria-label="t.microduckActionsTitle">
+            <v-btn
+              v-for="item in microduckActionStateItems"
+              :key="item.value"
+              :color="item.active ? 'primary' : 'secondary'"
+              :variant="item.active ? 'flat' : 'tonal'"
+              size="small"
+              :data-test="`microduck-state-${item.value}`"
+              :aria-pressed="item.active ? 'true' : 'false'"
+              :loading="microduckSwitchingTarget === item.value"
+              :disabled="state !== 1 || microduckStateSwitching || item.disabled"
+              @mouseenter="prefetchMicroduckState(item.value)"
+              @focus="prefetchMicroduckState(item.value)"
+              @click="switchMicroduckState(item.value)"
+            >
+              <v-icon :icon="item.icon" class="mr-1"></v-icon>
+              {{ item.title }}
+            </v-btn>
+            <v-btn
+              color="secondary"
+              variant="tonal"
+              size="small"
+              data-test="microduck-place-ball"
+              :disabled="state !== 1"
+              @click="placeMicroduckBall"
+            >
+              <v-icon icon="ph-soccer-ball" class="mr-1"></v-icon>
+              {{ t.microduckPlaceBallAction }}
             </v-btn>
           </div>
           <div v-if="microduckStateHint" class="text-caption mt-2">{{ microduckStateHint }}</div>
@@ -351,12 +411,24 @@
             block
             size="small"
             data-test="microduck-sit-toggle"
-            :disabled="state !== 1"
+            :disabled="state !== 1 || microduckStateSwitching || microduckStandingUp"
             @click="toggleMicroduckSit"
           >
             {{ microduckSitMode ? t.microduckStandAction : t.microduckSitAction }}
           </v-btn>
           <div v-if="isMicroduckSitstand" class="text-caption mt-1">{{ t.microduckSitHint }}</div>
+          <v-alert
+            v-if="microduckSwitchError"
+            type="error"
+            variant="tonal"
+            density="compact"
+            closable
+            class="mt-2"
+            data-test="microduck-switch-error"
+            @click:close="microduckSwitchError = ''"
+          >
+            {{ microduckSwitchError }}
+          </v-alert>
           <div class="text-caption mt-2 text-medium-emphasis">{{ t.microduckStateSwitchHint }}</div>
           <div v-if="!isSmallScreen && microduckKeyboardControls.length" class="amp-keyboard-controls mt-3">
             <span class="status-name">{{ t.microduckHowToPlay }}</span>
@@ -610,6 +682,29 @@
             {{ cameraFollowEnabled ? t.on : t.off }}
           </v-btn>
         </div>
+        <div v-if="isMicroduckPolicy" class="status-legend follow-controls mt-2">
+          <span class="status-name">{{ t.microduckChaseCam }}</span>
+          <v-btn
+            size="x-small"
+            variant="tonal"
+            :color="microduckChaseEnabled ? 'primary' : 'secondary'"
+            :disabled="state !== 1"
+            data-test="microduck-chase-toggle"
+            @click="toggleMicroduckChaseCamera"
+          >
+            {{ microduckChaseLabel }}
+          </v-btn>
+          <v-btn
+            size="x-small"
+            variant="text"
+            color="primary"
+            :disabled="state !== 1"
+            data-test="microduck-reset-view"
+            @click="resetMicroduckCameraView"
+          >
+            {{ t.microduckResetView }}
+          </v-btn>
+        </div>
         <div class="status-legend follow-controls mt-2">
           <span class="status-name">{{ t.simFreq }}</span>
           <span class="text-caption">{{ simStepLabel }}</span>
@@ -796,18 +891,28 @@ import {
   MICRODUCK_KEYBOARD_CONTROL_ROWS,
   computeMicroduckCommandFromKeys,
   isMicroduckMovementKey,
-  isMicroduckSitKey
+  isMicroduckSitKey,
+  resolveMicroduckActionKey
 } from '@/utils/microduckKeyboardCommand.js';
 import {
-  MICRODUCK_AUTO_NEXT_POLL_MS,
+  MICRODUCK_CORE_STATES,
+  MICRODUCK_ACTION_STATES,
   MICRODUCK_DEFAULT_STATE,
   MICRODUCK_POLICY_VALUE,
   MICRODUCK_SCENE_PATH,
   MICRODUCK_STATES,
+  MICRODUCK_SIT_SETTLE_STEPS,
+  MICRODUCK_STAND_UP_STEPS,
+  buildMicroduckCommand13,
+  canTransitionMicroduckState,
+  createMicroduckRuntime,
   findMicroduckState,
   microduckDefaultPolicyPaths,
-  microduckStateOrDefault
+  microduckStateOrDefault,
+  resetMicroduckRuntime,
+  stepMicroduckTransient
 } from '@/utils/microduckStateMachine.js';
+import { createMicroduckGamepadController } from '@/utils/microduckGamepad.js';
 import { AMP_JOYSTICK_PROFILE } from '@/utils/ampJoystickCommand.js';
 import {
   MICRODUCK_UNLOCK_CODE,
@@ -974,32 +1079,50 @@ const translations = {
     resizeControlHeight: 'Resize control panel height (bottom edge)',
     resizeControlBoth: 'Resize control panel (bottom-left corner)',
     microduckDescription:
-      'Microduck sim2sim policies sharing one 61D observation contract. Pick the behavior with the state-machine buttons below.',
-    microduckStateMachine: 'Microduck state machine',
+      'Microduck sim2sim policies sharing one 61D observation contract (50 Hz, 3 m × 3 m arena + physical ball). Pick behaviors below.',
+    microduckStateMachine: 'Microduck modes',
+    microduckActionsTitle: 'One-shot skills & ball',
     microduckStateWalk: 'Walk',
-    microduckStateWalkHint: 'Walking policy. Steer with WASD / QE or the velocity sliders.',
+    microduckStateWalkHint: 'Walking policy. Steer with WASD / Arrows, joystick, or gamepad.',
     microduckStateStand: 'Stand',
     microduckStateStandHint: 'Standing hold policy with an all-zero command.',
     microduckStateSitstand: 'Sit / Stand',
-    microduckStateSitstandHint: 'Sit ↔ stand on one policy. Y or the button flips the posture flag.',
+    microduckStateSitstandHint: 'Sit ↔ stand on one policy. R / Y or the button flips the posture flag.',
     microduckStateRoulade: 'Roulade',
-    microduckStateRouladeHint: 'Forward roll. The state machine returns to Walk once the roll finishes.',
+    microduckStateRouladeHint: 'Forward roll (roulade). Returns to Walk automatically once upright.',
+    microduckStateKickLeft: 'Kick L',
+    microduckStateKickLeftHint: 'One-shot left-foot kick (0.5 s window + 0.4 s grace). Place ball first if needed.',
+    microduckStateKickRight: 'Kick R',
+    microduckStateKickRightHint: 'One-shot right-foot kick (0.5 s window + 0.4 s grace). Place ball first if needed.',
+    microduckStateGroundPick: 'Ground pick',
+    microduckStateGroundPickHint: 'Phase-encoded peck cycle (~2.8 s), then returns to Walk automatically.',
+    microduckPlaceBallAction: 'Place ball',
     microduckStateSwitchHint:
-      'Switching states reloads the ONNX policy only — the robot and the scene stay loaded.',
-    microduckHowToPlay: 'PC keyboard (Microduck)',
-    microduckKeyForward: 'Walk forward',
-    microduckKeyBackward: 'Walk backward',
-    microduckKeyLeft: 'Strafe left',
-    microduckKeyRight: 'Strafe right',
-    microduckKeyRotateLeft: 'Turn in place left',
-    microduckKeyRotateRight: 'Turn in place right',
-    microduckKeySprint: 'Hold for maximum speed',
-    microduckKeySit: 'Sit / stand (sitstand policy)',
-    microduckKeyboardFocusHint: 'Click the demo view first, then use the keys. Sliders update while keys are held.',
+      'Hot-switching reloads only the ONNX session — robot pose and ball physics stay intact.',
+    microduckHowToPlay: 'Controls (Microduck)',
+    microduckKeyForwardBack: 'Walk forward / backward',
+    microduckKeyTurn: 'Turn left / right',
+    microduckKeySprint: 'Hold for max speed',
+    microduckKeyKickLR: 'Kick left / right',
+    microduckKeyKickAlt: 'Alternate kick',
+    microduckKeyGroundPick: 'Ground pick',
+    microduckKeySit: 'Sit / stand toggle',
+    microduckKeyRoulade: 'Forward roll (roulade)',
+    microduckKeyPlaceBall: 'Place ball in front',
+    microduckKeyChaseCam: 'Toggle chase camera',
+    microduckKeyReset: 'Reset robot & ball',
+    microduckKeyboardFocusHint: 'Click the demo view first, then use keys or plug in a gamepad. Sliders mirror live commands.',
     microduckSitAction: 'Sit down',
     microduckStandAction: 'Stand up',
-    microduckSitHint: 'The same sitstand policy sits and stands.',
-    microduckSource: 'Policies and MJCF from pollen-robotics/microduck and microduck_rl.'
+    microduckSitHint: 'The same sitstand policy sits and stands smoothly.',
+    microduckChaseCam: 'Chase cam (C)',
+    microduckChaseDetached: 'Detached',
+    microduckResetView: 'Reset view',
+    microduckGamepadConnected: 'Gamepad',
+    microduckStandingUp: 'Standing up…',
+    microduckSwitching: 'Switching…',
+    microduckSwitchFailed: 'Failed to switch to {state}: {error}',
+    microduckSource: 'Policies, ball & MJCF from pollen-robotics/microduck, microduck_rl & microduck-simulator.'
   },
   zh: {
     mobileModeAlert: '移动端布局：控制面板停靠在底部，便于触控操作。',
@@ -1131,31 +1254,49 @@ const translations = {
     resizeControlHeight: '拖拽下边框调整控制面板高度',
     resizeControlBoth: '拖拽左下角同时调整控制面板大小',
     microduckDescription:
-      'Microduck sim2sim 策略，共享同一套 61 维观测合同。具体行为由下方的状态机按钮切换。',
+      'Microduck sim2sim 策略，共享同一套 61 维观测合同（50 Hz，3 m × 3 m 围栏 + 物理球体）。可在下方切换状态与动作。',
     microduckStateMachine: 'Microduck 状态机',
+    microduckActionsTitle: '单次技能与球体',
     microduckStateWalk: '行走',
-    microduckStateWalkHint: '行走策略。使用 WASD / QE 或速度滑块控制。',
+    microduckStateWalkHint: '行走策略。使用 WASD / 方向键、摇杆或手柄控制。',
     microduckStateStand: '站立',
     microduckStateStandHint: '全零指令的站立保持策略。',
     microduckStateSitstand: '坐下 / 站起',
-    microduckStateSitstandHint: '同一个策略完成坐下与站起。按 Y 或按钮翻转姿态标志。',
+    microduckStateSitstandHint: '同一个策略完成坐下与站起。按 R / Y 或按钮翻转姿态标志。',
     microduckStateRoulade: '前滚翻',
-    microduckStateRouladeHint: '前滚翻（roulade）。滚完后状态机自动回到行走。',
-    microduckStateSwitchHint: '切换状态只重载 ONNX 策略，机器人与场景不会重新加载。',
-    microduckHowToPlay: 'PC 键盘（Microduck）',
-    microduckKeyForward: '向前行走',
-    microduckKeyBackward: '向后行走',
-    microduckKeyLeft: '向左平移',
-    microduckKeyRight: '向右平移',
-    microduckKeyRotateLeft: '原地向左旋转',
-    microduckKeyRotateRight: '原地向右旋转',
-    microduckKeySprint: '按住时以最大速度',
-    microduckKeySit: '坐下 / 站起（sitstand 策略）',
-    microduckKeyboardFocusHint: '请先点击演示画面，再使用键盘。按住按键时滑块会同步显示当前速度。',
+    microduckStateRouladeHint: '前滚翻（roulade）。恢复直立后自动回到行走。',
+    microduckStateKickLeft: '左脚踢',
+    microduckStateKickLeftHint: '单次左脚踢球（0.5 s 窗口 + 0.4 s 冷却）。需要时先放置球体。',
+    microduckStateKickRight: '右脚踢',
+    microduckStateKickRightHint: '单次右脚踢球（0.5 s 窗口 + 0.4 s 冷却）。需要时先放置球体。',
+    microduckStateGroundPick: '低头拾取',
+    microduckStateGroundPickHint: '相位编码低头拾取周期（约 2.8 s），完成后自动回到行走。',
+    microduckPlaceBallAction: '放置球体',
+    microduckStateSwitchHint: '热切换仅重载 ONNX 会话，机器人位姿与球体物理状态保持连续。',
+    microduckHowToPlay: '操作说明（Microduck）',
+    microduckKeyForwardBack: '前进 / 后退',
+    microduckKeyTurn: '原地左转 / 右转',
+    microduckKeySprint: '按住以最大速度',
+    microduckKeyKickLR: '左脚踢 / 右脚踢',
+    microduckKeyKickAlt: '交替踢球',
+    microduckKeyGroundPick: '低头拾取',
+    microduckKeySit: '坐下 / 站起切换',
+    microduckKeyRoulade: '前滚翻',
+    microduckKeyPlaceBall: '在身前放置球体',
+    microduckKeyChaseCam: '切换跟随追逐视角',
+    microduckKeyReset: '重置机器人与球体',
+    microduckKeyboardFocusHint: '请先点击演示画面再按键，或连接游戏手柄。滑块会同步显示当前指令。',
     microduckSitAction: '坐下',
     microduckStandAction: '站起',
-    microduckSitHint: '同一个 sitstand 策略负责坐下和站起。',
-    microduckSource: '策略与 MJCF 来自 pollen-robotics/microduck 与 microduck_rl。'
+    microduckSitHint: '同一个 sitstand 策略负责平滑坐下和站起。',
+    microduckChaseCam: '追逐视角 (C)',
+    microduckChaseDetached: '已脱离',
+    microduckResetView: '重置视角',
+    microduckGamepadConnected: '手柄已连接',
+    microduckStandingUp: '正在站起…',
+    microduckSwitching: '切换中…',
+    microduckSwitchFailed: '切换到“{state}”失败：{error}',
+    microduckSource: '策略、球体与 MJCF 来自 pollen-robotics/microduck、microduck_rl 与 microduck-simulator。'
   }
 };
 
@@ -1298,7 +1439,21 @@ export default {
     microduckSitMode: false,
     microduckReturnTimer: null,
     microduckState: MICRODUCK_DEFAULT_STATE,
-    microduckStateSwitching: false
+    microduckStateSwitching: false,
+    microduckSwitchingTarget: '',
+    microduckSwitchError: '',
+    microduckPhase: 0,
+    microduckRuntime: createMicroduckRuntime(),
+    microduckCmdBuffer: new Float32Array(13),
+    microduckInferenceMs: 0,
+    microduckSimTimestep: 0.005,
+    microduckSimDecimation: 4,
+    microduckChaseEnabled: false,
+    microduckChaseDetached: false,
+    microduckGamepadConnected: false,
+    microduckGamepadController: createMicroduckGamepadController(),
+    microduckGamepadRaf: null,
+    microduckGamepadLastTime: 0
   }),
   computed: {
     desktopControlsPanelStyle() {
@@ -1424,13 +1579,28 @@ export default {
     isMicroduckPolicy() {
       return this.currentPolicy === MICRODUCK_POLICY_VALUE;
     },
+    isMicroduckTransientActive() {
+      return Boolean(this.activeMicroduckState?.transient);
+    },
+    microduckStandingUp() {
+      return Boolean(this.microduckRuntime?.standUpSteps > 0);
+    },
     microduckStateItems() {
+      const transientLocked = this.isMicroduckTransientActive || this.microduckStandingUp;
       return MICRODUCK_STATES.map((state) => ({
         value: state.value,
+        group: state.group,
         icon: state.icon,
         title: this.t[state.labelKey] ?? state.value,
-        active: this.microduckState === state.value
+        active: this.microduckState === state.value,
+        disabled: transientLocked && this.microduckState !== state.value
       }));
+    },
+    microduckCoreStateItems() {
+      return this.microduckStateItems.filter((item) => item.group === 'core');
+    },
+    microduckActionStateItems() {
+      return this.microduckStateItems.filter((item) => item.group === 'action');
     },
     activeMicroduckState() {
       return this.isMicroduckPolicy ? microduckStateOrDefault(this.microduckState) : null;
@@ -1438,6 +1608,45 @@ export default {
     microduckStateHint() {
       const state = this.activeMicroduckState;
       return state ? this.t[state.hintKey] ?? '' : '';
+    },
+    microduckActiveOnnxName() {
+      const state = this.activeMicroduckState;
+      return state?.onnxPath?.split('/').pop() ?? '';
+    },
+    microduckModeBadge() {
+      if (this.microduckStateSwitching) {
+        return this.t.microduckSwitching;
+      }
+      if (this.microduckStandingUp) {
+        return this.t.microduckStandingUp;
+      }
+      const state = this.activeMicroduckState;
+      return state ? (this.t[state.labelKey] ?? state.value) : '';
+    },
+    microduckCommandSummary() {
+      if (this.isMicroduckWalk) {
+        return `vx=${this.cmdX.toFixed(2)} vy=${this.cmdY.toFixed(2)} ωz=${this.cmdYaw.toFixed(2)}`;
+      }
+      if (this.isMicroduckSitstand) {
+        return `sit=${this.microduckSitMode ? 1 : 0}`;
+      }
+      if (this.microduckState === 'ground_pick') {
+        return `phase=${this.microduckPhase.toFixed(2)}`;
+      }
+      return 'cmd=0';
+    },
+    microduckTimingSummary() {
+      const hz = this.simStepHz && Number.isFinite(this.simStepHz) ? `${this.simStepHz.toFixed(1)} Hz` : '—';
+      const infer = this.microduckInferenceMs > 0 ? `${this.microduckInferenceMs.toFixed(1)} ms` : '— ms';
+      const dtMs = Math.round((Number(this.microduckSimTimestep) || 0.005) * 1000);
+      const dec = Number(this.microduckSimDecimation) || 4;
+      return `${hz} · ${infer} · ${dtMs}ms×${dec}`;
+    },
+    microduckChaseLabel() {
+      if (this.microduckChaseEnabled) {
+        return this.t.on;
+      }
+      return this.microduckChaseDetached ? this.t.microduckChaseDetached : this.t.off;
     },
     isMicroduckWalk() {
       return this.activeMicroduckState?.commandMode === 'velocity';
@@ -1457,7 +1666,7 @@ export default {
     velocitySliderStep() {
       return this.isMicroduckWalk ? 0.05 : 0.1;
     },
-    // Microduck 复用同一个摇杆：行走状态推杆，其它状态只留状态机按钮。
+    // Microduck 复用同一个摇杆：行走状态推杆，其它状态只留状态机与技能按钮。
     showMobileJoystick() {
       return (this.isAmpPolicy || this.isMicroduckPolicy) && !this.isExternalDemoPolicy;
     },
@@ -1468,12 +1677,27 @@ export default {
       if (!this.isMicroduckPolicy) {
         return [];
       }
-      return this.microduckStateItems.map((item) => ({
+      return this.microduckCoreStateItems.map((item) => ({
         ...item,
         label: item.value === 'sitstand' && this.isMicroduckSitstand
           ? (this.microduckSitMode ? this.t.microduckStandAction : this.t.microduckSitAction)
           : item.title
       }));
+    },
+    microduckJoystickActions() {
+      if (!this.isMicroduckPolicy) {
+        return [];
+      }
+      return [
+        ...this.microduckActionStateItems,
+        {
+          value: 'place_ball',
+          icon: 'ph-soccer-ball',
+          label: this.t.microduckPlaceBallAction,
+          active: false,
+          disabled: false
+        }
+      ];
     },
     showParkourJoystick() {
       return this.isParkourPolicy && this.parkourFrameMounted;
@@ -1584,15 +1808,7 @@ export default {
     },
     microduckKeyboardControls() {
       return MICRODUCK_KEYBOARD_CONTROL_ROWS
-        .filter((row) => {
-          if (this.isMicroduckSitstand) {
-            return row.key === 'Y';
-          }
-          if (this.isMicroduckWalk) {
-            return row.key !== 'Y';
-          }
-          return false;
-        })
+        .filter((row) => !row.states || row.states.includes(this.microduckState))
         .map((row) => ({
           key: row.key,
           label: this.t[row.labelKey] ?? row.labelKey
@@ -1847,6 +2063,10 @@ export default {
     syncHostDemoUiState(selected) {
       if (selected.value === MICRODUCK_POLICY_VALUE) {
         this.warmMicroduckStateModels();
+        this.attachMicroduckSimulationHooks();
+        this.startMicroduckGamepadLoop();
+      } else {
+        this.detachMicroduckSimulationHooks();
       }
       this.reapplyCustomMotions();
       this.availableMotions = this.getAvailableMotions();
@@ -2563,9 +2783,16 @@ export default {
       if (!value?.startsWith('g1-amp') && value !== MICRODUCK_POLICY_VALUE) {
         this.clearAmpKeyboardState();
       }
+      if (value !== MICRODUCK_POLICY_VALUE) {
+        this.detachMicroduckSimulationHooks();
+      }
       this.clearMicroduckReturnTimer();
+      resetMicroduckRuntime(this.microduckRuntime);
       this.microduckSitMode = false;
       this.microduckStateSwitching = false;
+      this.microduckSwitchingTarget = '';
+      this.microduckSwitchError = '';
+      this.microduckPhase = 0;
       // 重新选中 Microduck 时统一从默认状态（行走）进入，后续由状态机按钮切换。
       this.microduckState = MICRODUCK_DEFAULT_STATE;
       if (!selected?.isExternalDemo) {
@@ -2665,6 +2892,10 @@ export default {
         }
         if (this.isMicroduckPolicy) {
           this.warmMicroduckStateModels();
+          this.attachMicroduckSimulationHooks();
+          this.startMicroduckGamepadLoop();
+        } else {
+          this.detachMicroduckSimulationHooks();
         }
         this.policyLabel = selected.policyPath?.split('/').pop() ?? this.policyLabel;
         this.reapplyCustomMotions();
@@ -2701,30 +2932,6 @@ export default {
         this.microduckReturnTimer = null;
       }
     },
-    // 瞬态状态（roulade）按仿真时间计时：暂停或掉帧时不会提前切回。
-    scheduleMicroduckReturn(state) {
-      this.clearMicroduckReturnTimer();
-      if (!state?.autoNext || !state.autoNextSimSeconds || !this.demo) {
-        return;
-      }
-      const generation = this.policyChangeGeneration;
-      const startStep = this.demo.policyRunner?.stepCount ?? 0;
-      const stepSeconds = (this.demo.timestep ?? 0.002) * (this.demo.decimation ?? 1);
-      const targetSteps = Math.max(1, Math.round(state.autoNextSimSeconds / stepSeconds));
-      const poll = () => {
-        this.microduckReturnTimer = null;
-        if (this.isStalePolicyChange(generation) || this.microduckState !== state.value) {
-          return;
-        }
-        const elapsedSteps = (this.demo?.policyRunner?.stepCount ?? startStep) - startStep;
-        if (elapsedSteps >= targetSteps) {
-          this.switchMicroduckState(state.autoNext);
-          return;
-        }
-        this.microduckReturnTimer = setTimeout(poll, MICRODUCK_AUTO_NEXT_POLL_MS);
-      };
-      this.microduckReturnTimer = setTimeout(poll, MICRODUCK_AUTO_NEXT_POLL_MS);
-    },
     // 下拉项悬停/聚焦时预取该策略的场景网格与 ONNX，点击切换时多半已就绪。
     schedulePolicyPrefetch(value) {
       this.cancelPolicyPrefetch();
@@ -2744,63 +2951,330 @@ export default {
       }
       this.demo?.prefetchSceneAndPolicy(policy.scenePath, policy.policyPath, policy.onnxPath);
     },
-    // 进入 Microduck 后在后台预热其余状态的策略与 ONNX session，状态机切换时直接复用。
+    prefetchMicroduckState(value) {
+      if (!this.isMicroduckPolicy || this.state !== 1) {
+        return;
+      }
+      const state = findMicroduckState(value);
+      if (!state || state.value === this.microduckState) {
+        return;
+      }
+      this.demo?.prefetchSceneAndPolicy(MICRODUCK_SCENE_PATH, state.policyPath, state.onnxPath);
+    },
+    // 进入 Microduck 后在后台预热核心常驻状态，P1 一过性动作保持按需/悬停加载并复用缓存。
     warmMicroduckStateModels() {
       for (const state of MICRODUCK_STATES) {
-        if (state.value !== this.microduckState) {
+        if (state.preload === 'eager' && state.value !== this.microduckState) {
           this.demo?.prefetchSceneAndPolicy(MICRODUCK_SCENE_PATH, state.policyPath, state.onnxPath);
         }
       }
     },
-    // 状态机按钮：同一个 Microduck 下拉项内热切换策略，只重载 ONNX，不重载机器人网格。
-    async switchMicroduckState(value) {
+    attachMicroduckSimulationHooks() {
+      if (!this.demo || !this.isMicroduckPolicy) {
+        return;
+      }
+      this.microduckSimTimestep = Number(this.demo.timestep) || 0.005;
+      this.microduckSimDecimation = Number(this.demo.decimation) || 4;
+      this.demo.setChaseEnabled?.(this.microduckChaseEnabled);
+      this.demo.onChaseDetached = () => {
+        this.microduckChaseEnabled = false;
+        this.microduckChaseDetached = true;
+      };
+      this.demo.onBeforePolicyStep = () => {
+        if (!this.demo || !this.isMicroduckPolicy) {
+          return;
+        }
+        const activeState = this.microduckRuntime.state;
+        this.demo.chaseHoldYaw = activeState === 'roulade' || activeState === 'kick_left' || activeState === 'kick_right';
+        buildMicroduckCommand13({
+          stateValue: activeState,
+          velocityCmd: [this.cmdX, this.cmdY, this.cmdYaw],
+          sitMode: this.microduckSitMode,
+          phase: this.microduckRuntime.phase,
+          postKickLockSteps: this.microduckRuntime.postKickLockSteps
+        }, this.microduckCmdBuffer);
+        this.demo.params.cmdOverride = this.microduckCmdBuffer;
+      };
+      this.demo.onAfterPolicyStep = ({ dt, projGravZ }) => {
+        if (!this.demo || !this.isMicroduckPolicy) {
+          return;
+        }
+        const outcome = stepMicroduckTransient(this.microduckRuntime, { dt, projGravZ });
+        if (outcome.setSitMode !== null && outcome.setSitMode !== this.microduckSitMode) {
+          this.microduckSitMode = outcome.setSitMode;
+        }
+        if (this.microduckRuntime.state === 'ground_pick') {
+          this.microduckPhase = this.microduckRuntime.phase;
+        }
+        if (outcome.needsReset) {
+          this.reset();
+          return;
+        }
+        if (outcome.switchTo && !this.microduckStateSwitching) {
+          this.switchMicroduckState(outcome.switchTo, {
+            force: true,
+            preserveLastActions: outcome.preserveLastActions
+          });
+        }
+      };
+    },
+    detachMicroduckSimulationHooks() {
+      this.stopMicroduckGamepadLoop();
+      this.microduckGamepadConnected = false;
+      this._microduckPadWasActive = false;
+      this.microduckGamepadController.reset();
+      if (this.demo) {
+        this.demo.onBeforePolicyStep = null;
+        this.demo.onAfterPolicyStep = null;
+        this.demo.onChaseDetached = null;
+        this.demo.params.cmdOverride = null;
+        this.demo.chaseHoldYaw = false;
+        this.demo.setChaseEnabled?.(false);
+      }
+      this.microduckChaseEnabled = false;
+      this.microduckChaseDetached = false;
+    },
+    startMicroduckGamepadLoop() {
+      this.stopMicroduckGamepadLoop();
+      if (!this.isMicroduckPolicy) {
+        return;
+      }
+      this.microduckGamepadLastTime = performance.now();
+      const tick = (now) => {
+        if (!this.isMicroduckPolicy || !this.demo) {
+          this.microduckGamepadRaf = null;
+          return;
+        }
+        const dt = Math.min(0.05, Math.max(0, (now - this.microduckGamepadLastTime) / 1000));
+        this.microduckGamepadLastTime = now;
+        if (this.state === 1) {
+          const pad = this.microduckGamepadController.poll();
+          if (pad.connected !== this.microduckGamepadConnected) {
+            this.microduckGamepadConnected = pad.connected;
+          }
+          if (pad.connected) {
+            if (this.isMicroduckWalk) {
+              if (pad.active) {
+                this.cmdX = pad.cmdX;
+                this.cmdY = pad.cmdY;
+                this.cmdYaw = pad.cmdYaw;
+                this.onCmdChange();
+              } else if (this._microduckPadWasActive) {
+                this.cmdX = 0;
+                this.cmdY = 0;
+                this.cmdYaw = 0;
+                this.onCmdChange();
+                if (this.ampKeysHeld.size > 0) {
+                  this.applyMicroduckKeyboardCommand();
+                }
+              }
+            }
+            this._microduckPadWasActive = pad.active;
+            if (Math.abs(pad.orbitX) > 0 || Math.abs(pad.orbitY) > 0) {
+              const speed = 2.4;
+              this.demo.orbitCameraBy?.(pad.orbitX * speed * dt, -pad.orbitY * speed * 0.75 * dt);
+            }
+            for (const action of pad.actions) {
+              this.triggerMicroduckAction(action);
+            }
+          } else {
+            this._microduckPadWasActive = false;
+          }
+        }
+        this.microduckGamepadRaf = window.requestAnimationFrame(tick);
+      };
+      this.microduckGamepadRaf = window.requestAnimationFrame(tick);
+    },
+    stopMicroduckGamepadLoop() {
+      if (this.microduckGamepadRaf != null) {
+        window.cancelAnimationFrame(this.microduckGamepadRaf);
+        this.microduckGamepadRaf = null;
+      }
+    },
+    // 状态机按钮：同一个 Microduck 下拉项内热切换策略，只重载 ONNX，保持机器人位姿与球体状态连续。
+    async switchMicroduckState(value, options = {}) {
       const target = findMicroduckState(value);
       if (!target || !this.isMicroduckPolicy || !this.demo) {
-        return;
+        return false;
       }
       if (this.microduckStateSwitching || this.state !== 1) {
-        return;
+        return false;
       }
-      if (this.microduckState === value && this.demo.currentPolicyPath === target.policyPath) {
-        return;
+      const transition = canTransitionMicroduckState(this.microduckState, value, {
+        isTransientActive: this.isMicroduckTransientActive,
+        isStandingUp: this.microduckStandingUp,
+        sitMode: this.microduckSitMode,
+        force: Boolean(options.force)
+      });
+      if (!transition.allowed) {
+        return false;
+      }
+      if (transition.requiresStandUp) {
+        this.microduckSitMode = false;
+        this.microduckRuntime.sitMode = false;
+        this.microduckRuntime.pendingSitSteps = 0;
+        this.microduckRuntime.standUpSteps = MICRODUCK_STAND_UP_STEPS;
+        this.microduckRuntime.pendingNextState = value;
+        return true;
+      }
+      if (this.microduckState === value && this.demo.currentPolicyPath === target.policyPath && !options.force) {
+        return false;
       }
       const generation = ++this.policyChangeGeneration;
       const previousState = this.microduckState;
+      const previousSitMode = this.microduckSitMode;
+      const preserveSimulationState = options.preserveSimulationState !== undefined
+        ? Boolean(options.preserveSimulationState)
+        : true;
+      const preserveLastActions = typeof options.preserveLastActions === 'boolean'
+        ? options.preserveLastActions
+        : Boolean(target.preserveLastActions);
       this.clearMicroduckReturnTimer();
       this.microduckStateSwitching = true;
-      this.microduckState = value;
-      this.microduckSitMode = false;
-      this.resetAmpCommandSliders();
+      this.microduckSwitchingTarget = value;
+      this.microduckSwitchError = '';
+      if (value !== 'walk') {
+        this.cmdX = 0.0;
+        this.cmdY = 0.0;
+        this.cmdYaw = 0.0;
+        this.onCmdChange();
+      }
       const wasPaused = this.demo.params?.paused ?? false;
       this.demo.params.paused = true;
       this.policyLoadError = '';
       try {
-        await this.runWithSimulationLoading((report) =>
-          this.demo.switchSceneAndPolicy(MICRODUCK_SCENE_PATH, target.policyPath, {
-            onnxPath: target.onnxPath,
-            onProgress: report
-          })
-        );
+        await this.demo.switchSceneAndPolicy(MICRODUCK_SCENE_PATH, target.policyPath, {
+          onnxPath: target.onnxPath,
+          preserveSimulationState,
+          preserveLastActions
+        });
         if (this.isStalePolicyChange(generation)) {
-          return;
+          return false;
         }
-        this.resetAmpCommandSliders();
+        this.microduckState = value;
+        this.microduckRuntime.state = value;
+        this.microduckRuntime.transientSteps = 0;
+        this.microduckRuntime.phase = 0;
+        this.microduckRuntime.rouladeTipped = false;
+        this.microduckRuntime.standUpSteps = 0;
+        this.microduckRuntime.pendingNextState = null;
+        this.microduckRuntime.pendingSitSteps = options.pendingSitAfterSwitch ? MICRODUCK_SIT_SETTLE_STEPS : 0;
+        this.microduckPhase = 0;
+        if (value !== 'sitstand') {
+          this.microduckSitMode = false;
+          this.microduckRuntime.sitMode = false;
+        }
+        if (value === 'walk') {
+          if (this.ampKeysHeld.size > 0) {
+            this.applyMicroduckKeyboardCommand();
+          } else {
+            this.cmdX = 0.0;
+            this.cmdY = 0.0;
+            this.cmdYaw = 0.0;
+            this.onCmdChange();
+          }
+        }
+        this.attachMicroduckSimulationHooks();
         this.policyLabel = target.policyPath.split('/').pop() ?? this.policyLabel;
-        this.scheduleMicroduckReturn(target);
+        return true;
       } catch (error) {
         if (this.isStalePolicyChange(generation)) {
-          return;
+          return false;
         }
         console.error('Failed to switch Microduck state:', error);
         this.microduckState = previousState;
-        this.policyLoadError = 'An unexpected error occurred';
+        this.microduckRuntime.state = previousState;
+        this.microduckSitMode = previousSitMode;
+        this.microduckRuntime.sitMode = previousSitMode;
+        const targetLabel = this.t[target.labelKey] ?? target.value;
+        this.microduckSwitchError = this.formatMessage(this.t.microduckSwitchFailed, {
+          state: targetLabel,
+          error: error?.message || 'Unexpected error'
+        });
+        return false;
       } finally {
         if (!this.isStalePolicyChange(generation)) {
           this.microduckStateSwitching = false;
+          this.microduckSwitchingTarget = '';
           if (this.demo) {
             this.demo.params.paused = wasPaused;
           }
         }
+      }
+    },
+    placeMicroduckBall() {
+      if (!this.isMicroduckPolicy || !this.demo || this.state !== 1) {
+        return false;
+      }
+      return this.demo.placeBallInFrontOfRobot?.({ distance: 0.12, lateralOffset: 0 }) ?? false;
+    },
+    toggleMicroduckChaseCamera() {
+      if (!this.isMicroduckPolicy || !this.demo || this.state !== 1) {
+        return;
+      }
+      this.microduckChaseEnabled = !this.microduckChaseEnabled;
+      this.microduckChaseDetached = false;
+      this.demo.setChaseEnabled?.(this.microduckChaseEnabled);
+    },
+    resetMicroduckCameraView() {
+      if (!this.isMicroduckPolicy || !this.demo || this.state !== 1) {
+        return;
+      }
+      this.microduckChaseEnabled = false;
+      this.microduckChaseDetached = false;
+      this.demo.setChaseEnabled?.(false);
+      this.demo.resetCameraView?.();
+    },
+    triggerMicroduckAction(action) {
+      if (!this.isMicroduckPolicy || !this.demo || this.state !== 1) {
+        return false;
+      }
+      switch (action) {
+        case 'kick_left':
+        case 'kick_right':
+        case 'ground_pick':
+        case 'roulade':
+        case 'walk':
+          return this.switchMicroduckState(action);
+        case 'kick_alternate': {
+          const foot = this.microduckRuntime.alternateKickFoot === 'right' ? 'kick_right' : 'kick_left';
+          const check = canTransitionMicroduckState(this.microduckState, foot, {
+            isTransientActive: this.isMicroduckTransientActive,
+            isStandingUp: this.microduckStandingUp,
+            sitMode: this.microduckSitMode
+          });
+          if (!check.allowed) {
+            return false;
+          }
+          if (!check.requiresStandUp) {
+            this.microduckRuntime.alternateKickFoot = foot === 'kick_left' ? 'right' : 'left';
+          }
+          return this.switchMicroduckState(foot);
+        }
+        case 'sit_toggle':
+          if (this.isMicroduckSitstand) {
+            if (this.microduckSitMode) {
+              this.microduckSitMode = false;
+              this.microduckRuntime.sitMode = false;
+              this.microduckRuntime.pendingSitSteps = 0;
+              this.microduckRuntime.standUpSteps = MICRODUCK_STAND_UP_STEPS;
+              this.microduckRuntime.pendingNextState = 'walk';
+              return true;
+            }
+            this.toggleMicroduckSit();
+            return true;
+          }
+          return this.switchMicroduckState('sitstand', { pendingSitAfterSwitch: true });
+        case 'place_ball':
+          return this.placeMicroduckBall();
+        case 'chase_toggle':
+          this.toggleMicroduckChaseCamera();
+          return true;
+        case 'reset':
+          this.reset();
+          return true;
+        default:
+          return false;
       }
     },
     // 摇杆旁的状态机按钮：再次点击当前的坐下/站起状态即翻转姿态。
@@ -2811,11 +3285,16 @@ export default {
       }
       this.switchMicroduckState(value);
     },
+    onMicroduckJoystickAction(value) {
+      this.triggerMicroduckAction(value);
+    },
     toggleMicroduckSit() {
-      if (!this.isMicroduckSitstand || this.state !== 1) {
+      if (!this.isMicroduckSitstand || this.state !== 1 || this.microduckStateSwitching || this.microduckStandingUp) {
         return;
       }
       this.microduckSitMode = !this.microduckSitMode;
+      this.microduckRuntime.sitMode = this.microduckSitMode;
+      this.microduckRuntime.pendingSitSteps = 0;
       this.cmdX = this.microduckSitMode ? 1.0 : 0.0;
       this.cmdY = 0.0;
       this.cmdYaw = 0.0;
@@ -2838,12 +3317,32 @@ export default {
       if (!this.isMicroduckPolicy || this.state !== 1 || this.shouldIgnoreAmpKeyboard(event)) {
         return;
       }
+      if (event.code === 'Space') {
+        if (event.target?.closest?.('button, [role="button"], a[href]')) {
+          return;
+        }
+        if (event.repeat) {
+          return;
+        }
+        event.preventDefault();
+        this.reset();
+        return;
+      }
       if (this.isMicroduckSitstand && isMicroduckSitKey(event.code)) {
         if (event.repeat) {
           return;
         }
         event.preventDefault();
         this.toggleMicroduckSit();
+        return;
+      }
+      const action = resolveMicroduckActionKey(event.code);
+      if (action) {
+        if (event.repeat) {
+          return;
+        }
+        event.preventDefault();
+        this.triggerMicroduckAction(action);
         return;
       }
       if (!this.isMicroduckWalk) {
@@ -2865,12 +3364,14 @@ export default {
       this.applyMicroduckKeyboardCommand();
     },
     handleMicroduckKeyUp(event) {
-      if (!this.isMicroduckWalk) {
+      if (!this.isMicroduckPolicy) {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
         this.ampShiftHeld = event.getModifierState('Shift');
-        this.applyMicroduckKeyboardCommand();
+        if (this.isMicroduckWalk) {
+          this.applyMicroduckKeyboardCommand();
+        }
         return;
       }
       if (!isMicroduckMovementKey(event.code)) {
@@ -2878,14 +3379,18 @@ export default {
       }
       event.preventDefault();
       this.ampKeysHeld.delete(event.code);
-      this.applyMicroduckKeyboardCommand();
+      if (this.isMicroduckWalk) {
+        this.applyMicroduckKeyboardCommand();
+      }
     },
     onMicroduckKeyboardBlur() {
-      if (!this.isMicroduckWalk) {
+      if (!this.isMicroduckPolicy) {
         return;
       }
       this.clearAmpKeyboardState();
-      this.applyMicroduckKeyboardCommand();
+      if (this.isMicroduckWalk) {
+        this.applyMicroduckKeyboardCommand();
+      }
     },
     reset() {
       if (this.isExternalDemoPolicy) {
@@ -2903,10 +3408,24 @@ export default {
       if (this.isAmpPolicy || this.isMicroduckPolicy) {
         this.resetAmpCommandSliders();
       }
-      if (this.isMicroduckSitstand) {
+      if (this.isMicroduckPolicy) {
+        resetMicroduckRuntime(this.microduckRuntime);
         this.microduckSitMode = false;
+        this.microduckPhase = 0;
+        this.microduckSwitchError = '';
+        if (this.microduckState !== MICRODUCK_DEFAULT_STATE) {
+          this.switchMicroduckState(MICRODUCK_DEFAULT_STATE, {
+            force: true,
+            preserveSimulationState: false,
+            preserveLastActions: false
+          });
+          return;
+        }
       }
       this.demo.resetSimulation();
+      if (this.isMicroduckPolicy && this.microduckChaseEnabled) {
+        this.demo.setChaseEnabled?.(true);
+      }
       this.availableMotions = this.getAvailableMotions();
       this.currentMotion = this.demo.params.current_motion ?? this.availableMotions[0] ?? null;
       this.updateTrackingState();
@@ -3103,9 +3622,20 @@ export default {
       }
       if (!this.demo) {
         this.simStepHz = 0;
+        this.microduckInferenceMs = 0;
         return;
       }
-      this.simStepHz = this.demo.getSimStepHz?.() ?? this.demo.simStepHz ?? 0;
+      const stats = this.demo.getPolicyTimingStats?.();
+      this.simStepHz = stats?.simStepHz ?? this.demo.getSimStepHz?.() ?? this.demo.simStepHz ?? 0;
+      if (this.isMicroduckPolicy && stats) {
+        this.microduckInferenceMs = stats.avgInferenceMs || stats.lastInferenceMs || 0;
+        if (stats.timestep > 0) {
+          this.microduckSimTimestep = stats.timestep;
+        }
+        if (stats.decimation > 0) {
+          this.microduckSimDecimation = stats.decimation;
+        }
+      }
     },
     onRenderScaleChange(value) {
       if (this.isParkourPolicy) {
@@ -3262,9 +3792,17 @@ export default {
       this.onMicroduckKeyboardBlur();
       this.onParkourKeyboardBlur();
     };
+    this.visibility_listener = () => {
+      if (document.hidden) {
+        this.onAmpKeyboardBlur();
+        this.onMicroduckKeyboardBlur();
+        this.onParkourKeyboardBlur();
+      }
+    };
     document.addEventListener('keydown', this.keydown_listener);
     document.addEventListener('keyup', this.keyup_listener);
     window.addEventListener('blur', this.amp_blur_listener);
+    document.addEventListener('visibilitychange', this.visibility_listener);
     this.mobileControlsResizeObserver = new ResizeObserver(() => {
       this.updateMobileControlsHeight();
     });
@@ -3279,6 +3817,7 @@ export default {
   beforeUnmount() {
     this.endControlPanelResize();
     this.stopTrackingPoll();
+    this.detachMicroduckSimulationHooks();
     if (this.demo) {
       this.demo.dispose?.();
       this.demo = null;
@@ -3297,6 +3836,9 @@ export default {
     }
     if (this.amp_blur_listener) {
       window.removeEventListener('blur', this.amp_blur_listener);
+    }
+    if (this.visibility_listener) {
+      document.removeEventListener('visibilitychange', this.visibility_listener);
     }
     if (this.resize_listener) {
       window.removeEventListener('resize', this.resize_listener);
@@ -3382,13 +3924,47 @@ export default {
   align-items: center;
 }
 
-.microduck-state-grid {
+.microduck-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  background: rgba(var(--v-theme-on-surface), 0.04);
+}
+
+.microduck-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.microduck-onnx-name {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.microduck-telemetry-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.microduck-state-grid,
+.microduck-action-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
-.microduck-state-grid .v-btn {
+.microduck-state-grid .v-btn,
+.microduck-action-grid .v-btn {
   min-width: 0;
   justify-content: flex-start;
 }

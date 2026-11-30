@@ -47,6 +47,8 @@ export class PolicyRunner {
     this.lastRawAction = new Float32Array(this.numActions);
     this.lastExtraOutputs = {};
     this.lastStepAt = 0;
+    this.lastInferenceMs = 0;
+    this.avgInferenceMs = 0;
     this.stepCount = 0;
     this.onModuleInitProgress = typeof options.onInitProgress === 'function'
       ? options.onInitProgress
@@ -129,21 +131,35 @@ export class PolicyRunner {
     this.inputDict.policy = this._policyTensor;
   }
 
-  reset(state = null) {
+  reset(state = null, options = {}) {
     this.inputDict = this.module.initInput() ?? {};
     this._policyTensor = null;
     this._policyTensorSize = 0;
-    this.lastActions.fill(0.0);
+    const preserveLastActions = Boolean(
+      options?.preserveLastActions
+      && options?.initialLastActions
+      && options.initialLastActions.length === this.numActions
+    );
+    if (preserveLastActions) {
+      this.lastActions.set(options.initialLastActions);
+      this.lastRawAction.set(options.initialLastActions);
+    } else {
+      this.lastActions.fill(0.0);
+      this.lastRawAction.fill(0.0);
+    }
     this.historyCount = 0;
+    this.lastInferenceMs = 0;
+    this.avgInferenceMs = 0;
     if (this.tracking) {
       this.tracking.reset(state);
     }
     const policyState = this.makePolicyState(state);
+    const initialActions = preserveLastActions ? this.lastActions : null;
     // Bolt: Avoid for...of loops to prevent iterator allocation overhead
     for (let i = 0; i < this.obsModules.length; i++) {
       const obs = this.obsModules[i];
       if (typeof obs.reset === 'function') {
-        obs.reset(policyState);
+        obs.reset(policyState, initialActions);
       }
     }
   }
@@ -199,7 +215,13 @@ export class PolicyRunner {
       }
       this._bindPolicyTensor();
 
+      const inferStart = performance.now();
       const inferenceOutput = await this.module.runInference(this.inputDict);
+      const inferMs = Math.max(0, performance.now() - inferStart);
+      this.lastInferenceMs = inferMs;
+      this.avgInferenceMs = this.stepCount === 0
+        ? inferMs
+        : this.avgInferenceMs + 0.15 * (inferMs - this.avgInferenceMs);
       // Bolt: Avoid array destructuring in hot path to prevent iterator allocation overhead
       const result = inferenceOutput[0];
       const carry = inferenceOutput[1];
@@ -216,6 +238,12 @@ export class PolicyRunner {
       const action = result['action']?.data;
       if (!action || action.length !== this.numActions) {
         throw new Error('PolicyRunner received invalid action output');
+      }
+      for (let i = 0; i < this.numActions; i++) {
+        if (!Number.isFinite(action[i])) {
+          console.warn('PolicyRunner received non-finite action output; holding previous safe target.');
+          return null;
+        }
       }
 
       this.lastRawAction.set(action);
