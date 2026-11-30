@@ -337,8 +337,13 @@ class PrevActions {
     return this.actionBuffer;
   }
 
-  reset() {
+  reset(_state = null, initialActions = null) {
     this.actionBuffer.fill(0.0);
+    if (initialActions && initialActions.length >= this.numActions) {
+      for (let i = 0; i < this.numActions; i++) {
+        this.actionBuffer[i] = Number(initialActions[i]) || 0.0;
+      }
+    }
   }
 
   update() {
@@ -435,9 +440,10 @@ class Command13 {
   compute(state) {
     const cmd = state?.cmd ?? this.fallbackCmd;
     this.out.fill(0);
-    this.out[0] = Number(cmd[0]) || 0;
-    this.out[1] = Number(cmd[1]) || 0;
-    this.out[2] = Number(cmd[2]) || 0;
+    const count = Math.min(13, cmd.length ?? 0);
+    for (let i = 0; i < count; i++) {
+      this.out[i] = Number(cmd[i]) || 0;
+    }
     return this.out;
   }
 }

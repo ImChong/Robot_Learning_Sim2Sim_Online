@@ -33,9 +33,23 @@ const MICRODUCK_MOVEMENT_KEY_CODES = new Set([
   'KeyA',
   'KeyS',
   'KeyD',
-  'KeyQ',
-  'KeyE'
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight'
 ]);
+
+const MICRODUCK_ACTION_KEY_MAP = {
+  KeyQ: 'kick_left',
+  KeyE: 'kick_right',
+  KeyF: 'kick_alternate',
+  KeyG: 'ground_pick',
+  KeyR: 'sit_toggle',
+  KeyX: 'roulade',
+  KeyB: 'place_ball',
+  KeyC: 'chase_toggle',
+  Space: 'reset'
+};
 
 export function isMicroduckMovementKey(code) {
   return MICRODUCK_MOVEMENT_KEY_CODES.has(code);
@@ -45,54 +59,59 @@ export function isMicroduckSitKey(code) {
   return code === 'KeyY';
 }
 
+export function resolveMicroduckActionKey(code) {
+  return MICRODUCK_ACTION_KEY_MAP[code] ?? null;
+}
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
 /**
- * Map held movement keys to [vx, vy, yaw_rate] for the Microduck walking policy.
+ * Map held movement keys (WASD / Arrow keys) to [vx, vy, yaw_rate] for the Microduck walking policy.
  * Body frame: +X forward, +Y left, +yaw left (CCW).
  */
 export function computeMicroduckCommandFromKeys(keys, shiftKey = false) {
   const held = keys instanceof Set ? keys : new Set(keys);
   const speed = shiftKey ? MICRODUCK_CMD_SPRINT : MICRODUCK_CMD_WALK;
 
+  const fwd = held.has('KeyW') || held.has('ArrowUp');
+  const back = held.has('KeyS') || held.has('ArrowDown');
+  const left = held.has('KeyA') || held.has('ArrowLeft');
+  const right = held.has('KeyD') || held.has('ArrowRight');
+
   let cmdX = 0;
-  if (held.has('KeyW') && !held.has('KeyS')) {
+  if (fwd && !back) {
     cmdX = speed.vx;
-  } else if (held.has('KeyS') && !held.has('KeyW')) {
+  } else if (back && !fwd) {
     cmdX = -speed.vxBack;
   }
 
-  let cmdY = 0;
-  if (held.has('KeyQ') && !held.has('KeyE')) {
-    cmdY = speed.vy;
-  } else if (held.has('KeyE') && !held.has('KeyQ')) {
-    cmdY = -speed.vy;
-  }
-
   let cmdYaw = 0;
-  if (held.has('KeyA') && !held.has('KeyD')) {
+  if (left && !right) {
     cmdYaw = speed.yaw;
-  } else if (held.has('KeyD') && !held.has('KeyA')) {
+  } else if (right && !left) {
     cmdYaw = -speed.yaw;
   }
 
   return {
     cmdX: clamp(cmdX, MICRODUCK_CMD_LIMITS.cmdX.min, MICRODUCK_CMD_LIMITS.cmdX.max),
-    cmdY: clamp(cmdY, MICRODUCK_CMD_LIMITS.cmdY.min, MICRODUCK_CMD_LIMITS.cmdY.max),
+    cmdY: 0,
     cmdYaw: clamp(cmdYaw, MICRODUCK_CMD_LIMITS.cmdYaw.min, MICRODUCK_CMD_LIMITS.cmdYaw.max)
   };
 }
 
 /** UI rows for the Microduck keyboard hint panel (labels resolved in Demo.vue). */
 export const MICRODUCK_KEYBOARD_CONTROL_ROWS = [
-  { key: 'W', labelKey: 'microduckKeyForward' },
-  { key: 'S', labelKey: 'microduckKeyBackward' },
-  { key: 'A', labelKey: 'microduckKeyRotateLeft' },
-  { key: 'D', labelKey: 'microduckKeyRotateRight' },
-  { key: 'Q', labelKey: 'microduckKeyLeft' },
-  { key: 'E', labelKey: 'microduckKeyRight' },
-  { key: 'SHIFT', labelKey: 'microduckKeySprint' },
-  { key: 'Y', labelKey: 'microduckKeySit' }
+  { key: 'W/S · ↑/↓', labelKey: 'microduckKeyForwardBack', states: ['walk'] },
+  { key: 'A/D · ←/→', labelKey: 'microduckKeyTurn', states: ['walk'] },
+  { key: 'SHIFT', labelKey: 'microduckKeySprint', states: ['walk'] },
+  { key: 'Q / E', labelKey: 'microduckKeyKickLR', states: ['walk', 'stand'] },
+  { key: 'F', labelKey: 'microduckKeyKickAlt', states: ['walk', 'stand'] },
+  { key: 'G', labelKey: 'microduckKeyGroundPick', states: ['walk', 'stand'] },
+  { key: 'R / Y', labelKey: 'microduckKeySit', states: ['walk', 'stand', 'sitstand'] },
+  { key: 'X', labelKey: 'microduckKeyRoulade', states: ['walk', 'stand'] },
+  { key: 'B', labelKey: 'microduckKeyPlaceBall', states: ['walk', 'stand', 'sitstand', 'roulade', 'kick_left', 'kick_right', 'ground_pick'] },
+  { key: 'C', labelKey: 'microduckKeyChaseCam', states: ['walk', 'stand', 'sitstand', 'roulade', 'kick_left', 'kick_right', 'ground_pick'] },
+  { key: 'SPACE', labelKey: 'microduckKeyReset', states: ['walk', 'stand', 'sitstand', 'roulade', 'kick_left', 'kick_right', 'ground_pick'] }
 ];

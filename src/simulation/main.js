@@ -15,6 +15,7 @@ import {
 } from './mujocoUtils.js';
 import { getSimulationThemeSettings, normalizeSimulationThemeName } from './theme.js';
 import { REFLECTION_QUALITY_PRESETS } from './reflectionQuality.js';
+import { normalizeQuat, quatApplyInv } from './utils/math.js';
 import {
   clearHostDemoContainer,
   disposeObject3D,
@@ -47,9 +48,15 @@ export class MuJoCoDemo {
       compliance_threshold: 10.0,
       cmdX: 0.0,
       cmdY: 0.0,
-      cmdYaw: 0.0
+      cmdYaw: 0.0,
+      cmdOverride: null
     };
     this.policyRunner = null;
+    this._policyGeneration = 0;
+    this.obsAngVelSensorAdr = -1;
+    this.ballJointInfo = null;
+    this.onBeforePolicyStep = null;
+    this.onAfterPolicyStep = null;
     this.kpPolicy = null;
     this.kdPolicy = null;
     this.actionTarget = null;
@@ -161,6 +168,32 @@ export class MuJoCoDemo {
     this.followInitialized = false;
     this.followBodyId = null;
     this.followDistance = this.camera.position.distanceTo(this.controls.target);
+
+    this.chaseEnabled = false;
+    this.chaseDetached = false;
+    this.chaseHoldYaw = false;
+    this.onChaseDetached = null;
+    this.chaseYawSmooth = 0;
+    this.chaseYawFollow = 0;
+    this.chaseYawTracking = false;
+    this.chaseHeldYaw = 0;
+    this._chaseYawInitialized = false;
+    this._chasePos = new THREE.Vector3();
+    this._chaseDir = new THREE.Vector3();
+    this._orbitOffset = new THREE.Vector3();
+    this._orbitSpherical = new THREE.Spherical();
+    this._gravQuat = new Float32Array(4);
+    this._gravLocal = new Float32Array(3);
+    this._gravWorld = [0.0, 0.0, -1.0];
+
+    this._onCanvasPointerDownBound = () => {
+      if (this.chaseEnabled) {
+        this.chaseEnabled = false;
+        this.chaseDetached = true;
+        this.onChaseDetached?.();
+      }
+    };
+    this.renderer.domElement.addEventListener('pointerdown', this._onCanvasPointerDownBound);
 
     this._dragForceVec = new THREE.Vector3();
     this._dragPointVec = new THREE.Vector3();
@@ -307,6 +340,13 @@ export class MuJoCoDemo {
     }
     this.followDistance = this.camera.position.distanceTo(this.controls.target);
     this.followInitialized = false;
+    this._chaseYawInitialized = false;
+    this.controls.minDistance = typeof view?.minDistance === 'number' && Number.isFinite(view.minDistance)
+      ? view.minDistance
+      : 0;
+    this.controls.maxPolarAngle = typeof view?.maxPolarAngle === 'number' && Number.isFinite(view.maxPolarAngle)
+      ? view.maxPolarAngle
+      : Math.PI;
     this._customViewApplied = Boolean(view);
     this.controls.update();
   }
@@ -323,6 +363,52 @@ export class MuJoCoDemo {
       this.camera.position.copy(this.controls.target).add(this.followOffset);
       this.controls.update();
     }
+  }
+
+  setChaseEnabled(enabled) {
+    this.chaseEnabled = Boolean(enabled);
+    if (this.chaseEnabled) {
+      this.chaseDetached = false;
+      this._chaseYawInitialized = false;
+    }
+  }
+
+  resetCameraView(view = null) {
+    const targetView = view ?? this.policyRunner?.config?.view ?? null;
+    this.chaseDetached = false;
+    this._chaseYawInitialized = false;
+    this.followInitialized = false;
+    if (targetView) {
+      this.applySceneView(targetView);
+    } else {
+      this.camera.position.set(3.0, 2.2, 3.0);
+      this.controls.target.set(0, 0.7, 0);
+      this.controls.update();
+    }
+    this._lastRenderTime = 0;
+  }
+
+  orbitCameraBy(azDelta, elDelta) {
+    if (!this.camera || !this.controls) {
+      return;
+    }
+    if (Math.abs(azDelta) < 1e-6 && Math.abs(elDelta) < 1e-6) {
+      return;
+    }
+    if (this.chaseEnabled) {
+      this.chaseEnabled = false;
+      this.chaseDetached = true;
+      this.onChaseDetached?.();
+    }
+    this._orbitOffset.copy(this.camera.position).sub(this.controls.target);
+    this._orbitSpherical.setFromVector3(this._orbitOffset);
+    this._orbitSpherical.theta -= azDelta;
+    this._orbitSpherical.phi += elDelta;
+    this._orbitSpherical.phi = Math.min(this.controls.maxPolarAngle, Math.max(0.08, this._orbitSpherical.phi));
+    this._orbitSpherical.makeSafe();
+    this.camera.position.setFromSpherical(this._orbitSpherical).add(this.controls.target);
+    this.camera.lookAt(this.controls.target);
+    this.controls.update();
   }
 
   async releasePolicyResources() {
@@ -377,6 +463,13 @@ export class MuJoCoDemo {
       window.removeEventListener('resize', this._onWindowResizeBound);
       this._onWindowResizeBound = null;
     }
+    if (this._onCanvasPointerDownBound && this.renderer?.domElement) {
+      this.renderer.domElement.removeEventListener('pointerdown', this._onCanvasPointerDownBound);
+    }
+    this._onCanvasPointerDownBound = null;
+    this.onBeforePolicyStep = null;
+    this.onAfterPolicyStep = null;
+    this.onChaseDetached = null;
 
     this.controls?.dispose?.();
     disposeObject3D(this.scene);
@@ -464,7 +557,7 @@ export class MuJoCoDemo {
   }
 
   updateCameraFollow() {
-    if (!this.followEnabled) {
+    if (!this.followEnabled && !this.chaseEnabled) {
       return;
     }
     const bodyId = Number.isInteger(this.followBodyId) ? this.followBodyId : null;
@@ -486,6 +579,66 @@ export class MuJoCoDemo {
     this.followDelta.subVectors(this.followTarget, this.controls.target);
     this.controls.target.copy(this.followTarget);
     this.camera.position.add(this.followDelta);
+  }
+
+  updateCameraChase() {
+    if (!this.chaseEnabled || !this.simulation || !this.controls) {
+      return;
+    }
+    const qpos = this.simulation.qpos;
+    if (!qpos || qpos.length < 7) {
+      return;
+    }
+    const rawYaw = this.chaseHoldYaw
+      ? this.chaseHeldYaw
+      : Math.atan2(
+        2 * (qpos[3] * qpos[6] + qpos[4] * qpos[5]),
+        1 - 2 * (qpos[5] * qpos[5] + qpos[6] * qpos[6])
+      );
+    if (!this.chaseHoldYaw) {
+      this.chaseHeldYaw = rawYaw;
+    }
+    if (!this._chaseYawInitialized) {
+      this.chaseYawSmooth = rawYaw;
+      this.chaseYawFollow = rawYaw;
+      this.chaseYawTracking = false;
+      this._chaseYawInitialized = true;
+    }
+    const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const turning = Math.abs(this.params?.cmdYaw ?? 0) > 0.05;
+    this.chaseYawSmooth = wrapPi(
+      this.chaseYawSmooth
+      + wrapPi(rawYaw - this.chaseYawSmooth) * (turning ? 0.5 : 0.04)
+    );
+    const yawErr = wrapPi(this.chaseYawSmooth - this.chaseYawFollow);
+    if (turning || Math.abs(yawErr) > 0.17) {
+      this.chaseYawTracking = true;
+    }
+    if (this.chaseYawTracking) {
+      this.chaseYawFollow = wrapPi(
+        this.chaseYawFollow + yawErr * (turning ? 0.5 : 0.1)
+      );
+      if (!turning && Math.abs(yawErr) < 0.03) {
+        this.chaseYawTracking = false;
+      }
+    }
+    const yaw = this.chaseYawFollow;
+    const dist = Math.max(0.25, this.camera.position.distanceTo(this.controls.target));
+    const pitch = 0.42;
+    const horiz = dist * Math.cos(pitch);
+    const vert = dist * Math.sin(pitch);
+    this._chasePos.set(
+      this.controls.target.x - Math.cos(yaw) * horiz,
+      this.controls.target.y + vert,
+      this.controls.target.z + Math.sin(yaw) * horiz
+    );
+    this.camera.position.lerp(this._chasePos, 0.05);
+    this._chaseDir.copy(this.camera.position).sub(this.controls.target);
+    const len = this._chaseDir.length();
+    if (len > 1e-6) {
+      this.camera.position.copy(this.controls.target).addScaledVector(this._chaseDir, dist / len);
+    }
+    this.camera.lookAt(this.controls.target);
   }
 
   applyMujocoPositionControl(simCtrl) {
@@ -595,123 +748,124 @@ export class MuJoCoDemo {
       const loopStart = performance.now();
 
       if (!this.params.paused && this.model && this.data && this.simulation && this.policyRunner) {
+        const runner = this.policyRunner;
+        const generation = this._policyGeneration;
+        const stepDt = (this.timestep ?? 0.002) * (this.decimation ?? 1);
+        this.onBeforePolicyStep?.(stepDt);
         const state = this.readPolicyState();
 
+        let nextActionTarget;
         try {
-          this.actionTarget = await this.policyRunner.step(state);
+          nextActionTarget = await runner.step(state);
         } catch (e) {
           console.error('Inference error in main loop:', e);
           this.alive = false;
           break;
         }
-        if (!this.alive || !this.model || !this.data || !this.simulation || !this.policyRunner) {
-          break;
-        }
-
-        const simQpos = this.simulation.qpos;
-        const simQvel = this.simulation.qvel;
-        const simCtrl = this.simulation.ctrl;
-        const simQfrcApplied = this.simulation.qfrc_applied;
-        const simXpos = this.simulation.xpos;
-        const simXquat = this.simulation.xquat;
-
-        for (let substep = 0; substep < this.decimation; substep++) {
-          if (!this.alive || !this.simulation) {
-            break;
-          }
-          if (this.control_type === 'joint_position') {
-            this.applyJointPositionControl(simQpos, simQvel, simCtrl);
-          } else if (this.control_type === 'unitree_position') {
-            this.applyUnitreePositionControl(simQpos, simQvel, simCtrl);
-          } else if (this.control_type === 'mujoco_position') {
-            this.applyMujocoPositionControl(simCtrl);
-          } else if (this.control_type === 'torque') {
-            console.error('Torque control not implemented yet.');
+        const isStaleStep = (
+          !this.alive
+          || !this.model
+          || !this.data
+          || !this.simulation
+          || this._policyGeneration !== generation
+          || this.policyRunner !== runner
+          || this.params.paused
+        );
+        if (!isStaleStep) {
+          if (nextActionTarget) {
+            this.actionTarget = nextActionTarget;
           }
 
-          simQfrcApplied.fill(0.0);
+          const simQpos = this.simulation.qpos;
+          const simQvel = this.simulation.qvel;
+          const simCtrl = this.simulation.ctrl;
+          const simQfrcApplied = this.simulation.qfrc_applied;
+          const simXpos = this.simulation.xpos;
+          const simXquat = this.simulation.xquat;
 
-          if (this._knockdownSubstepsRemaining > 0) {
-            this.applyPelvisKnockdownForceXYPlane(simXpos);
-            this._knockdownSubstepsRemaining -= 1;
-          }
-
-          const dragged = this.dragStateManager?.physicsObject;
-          if (dragged && dragged.bodyID) {
-            const bodyID = dragged.bodyID;
-            const bodyGroup = this.bodies[bodyID];
-            if (bodyGroup) {
-              getPosition(simXpos, bodyID, bodyGroup.position);
-              getQuaternion(simXquat, bodyID, bodyGroup.quaternion);
+          for (let substep = 0; substep < this.decimation; substep++) {
+            if (!this.alive || !this.simulation) {
+              break;
             }
-            if (this.mujocoRoot) {
-              this.mujocoRoot.updateWorldMatrix(true, true);
+            if (this.control_type === 'joint_position') {
+              this.applyJointPositionControl(simQpos, simQvel, simCtrl);
+            } else if (this.control_type === 'unitree_position') {
+              this.applyUnitreePositionControl(simQpos, simQvel, simCtrl);
+            } else if (this.control_type === 'mujoco_position') {
+              this.applyMujocoPositionControl(simCtrl);
+            } else if (this.control_type === 'torque') {
+              console.error('Torque control not implemented yet.');
             }
-            this.dragStateManager.update();
-            const force = toMujocoPos(
-              this._dragForceVec
-                .copy(this.dragStateManager.currentWorld)
-                .sub(this.dragStateManager.worldHit)
-                .multiplyScalar(60.0)
-            );
-            const forceMagnitude = Math.sqrt(force.x * force.x + force.y * force.y + force.z * force.z);
-            const maxForce = 30.0;
-            if (forceMagnitude > maxForce) {
-              const scale = maxForce / forceMagnitude;
-              force.x *= scale;
-              force.y *= scale;
-              force.z *= scale;
+
+            simQfrcApplied.fill(0.0);
+
+            if (this._knockdownSubstepsRemaining > 0) {
+              this.applyPelvisKnockdownForceXYPlane(simXpos);
+              this._knockdownSubstepsRemaining -= 1;
             }
-            this._dragPointVec.copy(this.dragStateManager.worldHit);
-            const point = toMujocoPos(this._dragPointVec);
-            this.simulation.applyForce(force.x, force.y, force.z, 0, 0, 0, point.x, point.y, point.z, bodyID);
+
+            const dragged = this.dragStateManager?.physicsObject;
+            if (dragged && dragged.bodyID) {
+              const bodyID = dragged.bodyID;
+              const bodyGroup = this.bodies[bodyID];
+              if (bodyGroup) {
+                getPosition(simXpos, bodyID, bodyGroup.position);
+                getQuaternion(simXquat, bodyID, bodyGroup.quaternion);
+              }
+              if (this.mujocoRoot) {
+                this.mujocoRoot.updateWorldMatrix(true, true);
+              }
+              this.dragStateManager.update();
+              const force = toMujocoPos(
+                this._dragForceVec
+                  .copy(this.dragStateManager.currentWorld)
+                  .sub(this.dragStateManager.worldHit)
+                  .multiplyScalar(60.0)
+              );
+              const forceMagnitude = Math.sqrt(force.x * force.x + force.y * force.y + force.z * force.z);
+              const maxForce = 30.0;
+              if (forceMagnitude > maxForce) {
+                const scale = maxForce / forceMagnitude;
+                force.x *= scale;
+                force.y *= scale;
+                force.z *= scale;
+              }
+              this._dragPointVec.copy(this.dragStateManager.worldHit);
+              const point = toMujocoPos(this._dragPointVec);
+              this.simulation.applyForce(force.x, force.y, force.z, 0, 0, 0, point.x, point.y, point.z, bodyID);
+            }
+
+            this.simulation.step();
           }
 
-          this.simulation.step();
-        }
-
-        for (let b = 0; b < this.model.nbody; b++) {
-          if (!this.bodies[b]) {
-            continue;
+          if (this.ballJointInfo) {
+            const bAdr = this.ballJointInfo.qposAdr;
+            const lim = this.ballJointInfo.arenaHalf + 0.1;
+            const bx = simQpos[bAdr];
+            const by = simQpos[bAdr + 1];
+            const bz = simQpos[bAdr + 2];
+            if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bz) || Math.abs(bx) > lim || Math.abs(by) > lim) {
+              this.placeBallInFrontOfRobot({ distance: 0.32, lateralOffset: 0 });
+            }
           }
-          if (!this.lastSimState.bodies[b]) {
-            this.lastSimState.bodies[b] = {
-              position: new THREE.Vector3(),
-              quaternion: new THREE.Quaternion()
-            };
-          }
-          const cached = this.lastSimState.bodies[b];
-          getPosition(simXpos, b, cached.position);
-          getQuaternion(simXquat, b, cached.quaternion);
-        }
 
-        const numLights = this.model.nlight;
-        const simLightXpos = this.simulation.light_xpos;
-        const simLightXdir = this.simulation.light_xdir;
-        for (let l = 0; l < numLights; l++) {
-          if (!this.lights[l]) {
-            continue;
-          }
-          if (!this.lastSimState.lights[l]) {
-            this.lastSimState.lights[l] = {
-              position: new THREE.Vector3(),
-              direction: new THREE.Vector3()
-            };
-          }
-          const cached = this.lastSimState.lights[l];
-          getPosition(simLightXpos, l, cached.position);
-          getPosition(simLightXdir, l, cached.direction);
-        }
+          this.syncCachedSimState();
 
-        this.lastSimState.tendons.count = this.model.nwrap;
+          this.onAfterPolicyStep?.({
+            dt: stepDt,
+            stepCount: runner.stepCount,
+            projGravZ: this.getRobotProjectedGravityZ(),
+            rootZ: simQpos[2]
+          });
 
-        this._stepFrameCount += 1;
-        const now = performance.now();
-        const elapsedStep = now - this._stepLastTime;
-        if (elapsedStep >= 500) {
-          this.simStepHz = (this._stepFrameCount * 1000) / elapsedStep;
-          this._stepFrameCount = 0;
-          this._stepLastTime = now;
+          this._stepFrameCount += 1;
+          const now = performance.now();
+          const elapsedStep = now - this._stepLastTime;
+          if (elapsedStep >= 500) {
+            this.simStepHz = (this._stepFrameCount * 1000) / elapsedStep;
+            this._stepFrameCount = 0;
+            this._stepLastTime = now;
+          }
         }
       } else {
         this.simStepHz = 0;
@@ -766,8 +920,132 @@ export class MuJoCoDemo {
     this.render();
   }
 
+  syncCachedSimState() {
+    if (!this.model || !this.simulation) {
+      return;
+    }
+    const simXpos = this.simulation.xpos;
+    const simXquat = this.simulation.xquat;
+    for (let b = 0; b < this.model.nbody; b++) {
+      if (!this.bodies[b]) {
+        continue;
+      }
+      if (!this.lastSimState.bodies[b]) {
+        this.lastSimState.bodies[b] = {
+          position: new THREE.Vector3(),
+          quaternion: new THREE.Quaternion()
+        };
+      }
+      const cached = this.lastSimState.bodies[b];
+      getPosition(simXpos, b, cached.position);
+      getQuaternion(simXquat, b, cached.quaternion);
+    }
+
+    const numLights = this.model.nlight;
+    const simLightXpos = this.simulation.light_xpos;
+    const simLightXdir = this.simulation.light_xdir;
+    for (let l = 0; l < numLights; l++) {
+      if (!this.lights[l]) {
+        continue;
+      }
+      if (!this.lastSimState.lights[l]) {
+        this.lastSimState.lights[l] = {
+          position: new THREE.Vector3(),
+          direction: new THREE.Vector3()
+        };
+      }
+      const cached = this.lastSimState.lights[l];
+      getPosition(simLightXpos, l, cached.position);
+      getPosition(simLightXdir, l, cached.direction);
+    }
+
+    this.lastSimState.tendons.count = this.model.nwrap;
+  }
+
   getSimStepHz() {
     return this.simStepHz;
+  }
+
+  getPolicyTimingStats() {
+    const timestep = Number(this.timestep) || 0;
+    const decimation = Number(this.decimation) || 1;
+    const controlDt = timestep * decimation;
+    return {
+      simStepHz: Number(this.simStepHz) || 0,
+      avgInferenceMs: Number(this.policyRunner?.avgInferenceMs) || 0,
+      lastInferenceMs: Number(this.policyRunner?.lastInferenceMs) || 0,
+      timestep,
+      decimation,
+      controlHz: controlDt > 0 ? 1 / controlDt : 0
+    };
+  }
+
+  hasBall() {
+    return Boolean(this.ballJointInfo && this.simulation);
+  }
+
+  getBallPosition() {
+    if (!this.hasBall()) {
+      return null;
+    }
+    const adr = this.ballJointInfo.qposAdr;
+    const qpos = this.simulation.qpos;
+    return [Number(qpos[adr]) || 0, Number(qpos[adr + 1]) || 0, Number(qpos[adr + 2]) || 0];
+  }
+
+  placeBallInFrontOfRobot({ distance = 0.24, lateralOffset = 0, heightOffset = 0.015 } = {}) {
+    if (!this.hasBall()) {
+      return false;
+    }
+    const info = this.ballJointInfo;
+    const qpos = this.simulation.qpos;
+    const qvel = this.simulation.qvel;
+    const rx = Number(qpos[0]) || 0;
+    const ry = Number(qpos[1]) || 0;
+    const qw = Number(qpos[3]) || 1;
+    const qx = Number(qpos[4]) || 0;
+    const qy = Number(qpos[5]) || 0;
+    const qz = Number(qpos[6]) || 0;
+    const yaw = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz));
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const lim = info.arenaHalf - info.radius - 0.05;
+    const clamp = (v) => Math.min(lim, Math.max(-lim, v));
+    const bx = clamp(rx + cosY * distance - sinY * lateralOffset);
+    const by = clamp(ry + sinY * distance + cosY * lateralOffset);
+    const bz = info.radius + heightOffset;
+
+    const adr = info.qposAdr;
+    qpos[adr] = bx;
+    qpos[adr + 1] = by;
+    qpos[adr + 2] = bz;
+    qpos[adr + 3] = 1;
+    qpos[adr + 4] = 0;
+    qpos[adr + 5] = 0;
+    qpos[adr + 6] = 0;
+
+    const dAdr = info.dofAdr;
+    for (let i = 0; i < 6; i++) {
+      qvel[dAdr + i] = 0;
+    }
+    this.simulation.forward();
+    this.syncCachedSimState();
+    this._lastRenderTime = 0;
+    return true;
+  }
+
+  getRobotProjectedGravityZ() {
+    if (!this.simulation?.qpos || this.simulation.qpos.length < 7) {
+      return -1;
+    }
+    const qpos = this.simulation.qpos;
+    this._gravQuat[0] = qpos[3];
+    this._gravQuat[1] = qpos[4];
+    this._gravQuat[2] = qpos[5];
+    this._gravQuat[3] = qpos[6];
+    normalizeQuat(this._gravQuat, this._gravQuat);
+    quatApplyInv(this._gravQuat, this._gravWorld, this._gravLocal);
+    return this._gravLocal[2];
   }
 
   /**
@@ -858,9 +1136,16 @@ export class MuJoCoDemo {
     rootQuat[3] = qpos[6];
 
     const rootAngVel = this._cachedPolicyState.rootAngVel;
-    rootAngVel[0] = qvel[3];
-    rootAngVel[1] = qvel[4];
-    rootAngVel[2] = qvel[5];
+    const sensordata = this.simulation.sensordata;
+    if (this.obsAngVelSensorAdr >= 0 && sensordata && sensordata.length >= this.obsAngVelSensorAdr + 3) {
+      rootAngVel[0] = sensordata[this.obsAngVelSensorAdr];
+      rootAngVel[1] = sensordata[this.obsAngVelSensorAdr + 1];
+      rootAngVel[2] = sensordata[this.obsAngVelSensorAdr + 2];
+    } else {
+      rootAngVel[0] = qvel[3];
+      rootAngVel[1] = qvel[4];
+      rootAngVel[2] = qvel[5];
+    }
 
     const complianceEnabled = Boolean(this.params?.compliance_enabled);
     const rawThreshold = Number(this.params?.compliance_threshold);
@@ -868,9 +1153,17 @@ export class MuJoCoDemo {
 
     this._cachedPolicyState.complianceEnabled = complianceEnabled;
     this._cachedPolicyState.complianceThreshold = complianceThreshold;
-    this._cachedPolicyState.cmd[0] = this.params.cmdX;
-    this._cachedPolicyState.cmd[1] = this.params.cmdY;
-    this._cachedPolicyState.cmd[2] = this.params.cmdYaw;
+    const cmdOverride = this.params.cmdOverride;
+    if (cmdOverride && typeof cmdOverride.length === 'number' && cmdOverride.length >= 3) {
+      this._cachedPolicyState.cmd = cmdOverride;
+    } else {
+      if (!Array.isArray(this._cachedPolicyState.cmd) || this._cachedPolicyState.cmd.length !== 3) {
+        this._cachedPolicyState.cmd = [0.0, 0.0, 0.0];
+      }
+      this._cachedPolicyState.cmd[0] = this.params.cmdX;
+      this._cachedPolicyState.cmd[1] = this.params.cmdY;
+      this._cachedPolicyState.cmd[2] = this.params.cmdYaw;
+    }
 
     return this._cachedPolicyState;
   }
@@ -933,6 +1226,7 @@ export class MuJoCoDemo {
     this.simulation.resetData();
     this.applyPolicyInitialState();
     this.simulation.forward();
+    this.syncCachedSimState();
     this.actionTarget = null;
     if (this.policyRunner) {
       const state = this.readPolicyState();
@@ -954,6 +1248,7 @@ export class MuJoCoDemo {
 
     this.updateCameraFollow();
     this.controls.update();
+    this.updateCameraChase();
 
     // Bolt: Use traditional for loop over Arrays instead of Map iterators
     // to avoid allocating Iterator objects during high-frequency render loops.

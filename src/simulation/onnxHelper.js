@@ -168,6 +168,17 @@ export class ONNXModule {
     this.inKeys = this.metaData["in_keys"];
     this.outKeys = this.metaData["out_keys"];
 
+    if (!Array.isArray(this.inKeys) || this.session.inputNames.length < this.inKeys.length) {
+      throw new Error(
+        `ONNX model ${this.modelPath} input mismatch: expected ${this.inKeys?.length ?? 0} inputs (${JSON.stringify(this.inKeys)}), got ${JSON.stringify(this.session.inputNames)}`
+      );
+    }
+    if (!Array.isArray(this.outKeys) || this.session.outputNames.length < this.outKeys.length) {
+      throw new Error(
+        `ONNX model ${this.modelPath} output mismatch: expected ${this.outKeys?.length ?? 0} outputs (${JSON.stringify(this.outKeys)}), got ${JSON.stringify(this.session.outputNames)}`
+      );
+    }
+
     console.log('ONNX model loaded successfully');
     console.log("inKeys", this.inKeys);
     console.log("outKeys", this.outKeys);

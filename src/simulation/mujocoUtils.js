@@ -205,6 +205,7 @@ function sceneAssetExistsInFs(mujoco, relativePath) {
 
 export async function reloadScene(mjcf_path) {
   this.currentScenePath = mjcf_path;
+  this._policyGeneration = (this._policyGeneration ?? 0) + 1;
   // Free the previous scene's GPU buffers, textures and reflector render targets; otherwise
   // every policy switch leaks them and later switches/rendering get slower.
   const previousRoot = this.scene.getObjectByName('MuJoCo Root');
@@ -236,6 +237,35 @@ export async function reloadScene(mjcf_path) {
       end_idx++;
     }
     this.jointNamesMJC.push(textDecoder.decode(namesArray.subarray(start_idx, end_idx)));
+  }
+
+  this.sensorAdrByName = Object.create(null);
+  if (this.model.nsensor > 0 && this.model.name_sensoradr && this.model.sensor_adr) {
+    for (let s = 0; s < this.model.nsensor; s++) {
+      let start_idx = this.model.name_sensoradr[s];
+      let end_idx = start_idx;
+      while (end_idx < namesArray.length && namesArray[end_idx] !== 0) {
+        end_idx++;
+      }
+      const sensorName = textDecoder.decode(namesArray.subarray(start_idx, end_idx));
+      this.sensorAdrByName[sensorName] = this.model.sensor_adr[s];
+    }
+  }
+  this.obsAngVelSensorAdr = -1;
+
+  const ballJointIdx = this.jointNamesMJC.indexOf('ball_freejoint');
+  if (ballJointIdx >= 0 && this.model.jnt_qposadr && this.model.jnt_dofadr) {
+    const ballBodyId = this.model.jnt_bodyid ? this.model.jnt_bodyid[ballJointIdx] : null;
+    this.ballJointInfo = {
+      qposAdr: this.model.jnt_qposadr[ballJointIdx],
+      dofAdr: this.model.jnt_dofadr[ballJointIdx],
+      bodyId: Number.isInteger(ballBodyId) && ballBodyId > 0 ? ballBodyId : null,
+      radius: 0.05,
+      arenaHalf: 1.5,
+      defaultPos: [0.32, 0, 0.05]
+    };
+  } else {
+    this.ballJointInfo = null;
   }
 
   this.defaultJposPolicy = null;
@@ -291,11 +321,15 @@ export function releasePolicyCaches() {
 
 export async function reloadPolicy(policy_path, options = {}) {
   this.currentPolicyPath = policy_path;
+  this._policyGeneration = (this._policyGeneration ?? 0) + 1;
   console.log('Reloading policy:', policy_path);
 
   while (this.policyRunner?.isInferencing) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  const previousLastActions = options?.preserveLastActions && this.policyRunner?.lastActions
+    ? new Float32Array(this.policyRunner.lastActions)
+    : null;
   if (this.policyRunner) {
     await this.policyRunner.release();
     this.policyRunner = null;
@@ -375,7 +409,17 @@ export async function reloadPolicy(policy_path, options = {}) {
   this.control_type = config.control_type ?? 'joint_position';
   this.policyInitialState = config.initial_state ?? null;
 
+  const sensorName = typeof config.obs_ang_vel_sensor === 'string' ? config.obs_ang_vel_sensor : '';
+  this.obsAngVelSensorAdr = sensorName && this.sensorAdrByName && Number.isInteger(this.sensorAdrByName[sensorName])
+    ? this.sensorAdrByName[sensorName]
+    : -1;
+
   const simConfig = config.sim ?? {};
+  const requestedTimestep = Number(simConfig.timestep);
+  if (Number.isFinite(requestedTimestep) && requestedTimestep > 0 && this.model?.opt) {
+    this.model.opt.timestep = requestedTimestep;
+    this.timestep = this.model.opt.timestep;
+  }
   const controlDt = Number(
     simConfig.control_dt ?? (simConfig.timestep && simConfig.decimation ? simConfig.timestep * simConfig.decimation : 0.02)
   );
@@ -385,9 +429,13 @@ export async function reloadPolicy(policy_path, options = {}) {
     trackingConfig.policy_joint_names = policyJointNames.slice();
   }
 
-  this.simulation.resetData();
-  this.applyPolicyInitialState?.();
-  this.simulation.forward();
+  const preserveSimulationState = Boolean(options?.preserveSimulationState);
+  if (!preserveSimulationState) {
+    this.simulation.resetData();
+    this.applyPolicyInitialState?.();
+    this.simulation.forward();
+    this.actionTarget = null;
+  }
   this.policyRunner = new PolicyRunner(
     {
       ...config,
@@ -409,10 +457,13 @@ export async function reloadPolicy(policy_path, options = {}) {
   reportInit(1);
 
   const state = this.readPolicyState?.();
+  const resetOptions = previousLastActions
+    ? { preserveLastActions: true, initialLastActions: previousLastActions }
+    : undefined;
   if (state) {
-    this.policyRunner.reset(state);
+    this.policyRunner.reset(state, resetOptions);
   } else {
-    this.policyRunner.reset();
+    this.policyRunner.reset(null, resetOptions);
   }
 
   this.params.current_motion = 'default';
@@ -960,6 +1011,7 @@ function createSimulationWrapper(mujoco, model, data) {
     get xquat() { return data.xquat; },
     get light_xpos() { return data.light_xpos; },
     get light_xdir() { return data.light_xdir; },
+    get sensordata() { return data.sensordata; },
     get ten_wrapadr() { return model.ten_wrapadr; },
     get ten_wrapnum() { return model.ten_wrapnum; },
     get wrap_xpos() { return data.wrap_xpos; },

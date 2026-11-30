@@ -8,7 +8,29 @@
     role="group"
     :aria-label="labels.group"
   >
-    <div class="amp-mobile-controls__pad" :class="{ 'amp-mobile-controls__pad--with-states': hasStateButtons }">
+    <div
+      class="amp-mobile-controls__pad"
+      :class="{
+        'amp-mobile-controls__pad--with-states': hasStateButtons,
+        'amp-mobile-controls__pad--with-actions': hasActionButtons
+      }"
+    >
+      <div v-if="hasActionButtons" class="amp-mobile-controls__action-row">
+        <button
+          v-for="item in actionButtons"
+          :key="item.value"
+          type="button"
+          class="amp-mobile-controls__action-btn amp-mobile-controls__action-row-btn"
+          :class="{ 'amp-mobile-controls__action-btn--active': item.active }"
+          :aria-label="item.label"
+          :aria-pressed="item.active ? 'true' : 'false'"
+          :disabled="disabled || item.disabled"
+          :data-test="`microduck-joystick-action-${item.value}`"
+          @click.stop="$emit('action', item.value)"
+        >
+          <v-icon :icon="item.icon" size="18" />
+        </button>
+      </div>
       <div v-if="hasStateButtons" class="amp-mobile-controls__state-grid">
         <button
           v-for="item in stateButtons"
@@ -18,7 +40,7 @@
           :class="{ 'amp-mobile-controls__action-btn--active': item.active }"
           :aria-label="item.label"
           :aria-pressed="item.active ? 'true' : 'false'"
-          :disabled="disabled"
+          :disabled="disabled || item.disabled"
           :data-test="`microduck-joystick-state-${item.value}`"
           @click.stop="$emit('state', item.value)"
         >
@@ -140,13 +162,18 @@ export default {
       type: Boolean,
       default: false
     },
-    /** Optional state-machine buttons beside the stick: { value, icon, label, active }. */
+    /** Optional state-machine buttons beside the stick: { value, icon, label, active, disabled }. */
     stateButtons: {
+      type: Array,
+      default: () => []
+    },
+    /** Optional one-shot action buttons above the state grid: { value, icon, label, active, disabled }. */
+    actionButtons: {
       type: Array,
       default: () => []
     }
   },
-  emits: ['command', 'knockdown', 'state'],
+  emits: ['command', 'knockdown', 'state', 'action'],
   data: () => ({
     moveNormX: 0,
     moveNormY: 0,
@@ -162,6 +189,9 @@ export default {
     hasStateButtons() {
       return this.stateButtons.length > 0;
     },
+    hasActionButtons() {
+      return this.actionButtons.length > 0;
+    },
     knobStyle() {
       return {
         transform: `translate(calc(-50% + ${this.knobOffsetX}px), calc(-50% + ${this.knobOffsetY}px))`
@@ -171,7 +201,21 @@ export default {
   watch: {
     cmdX: 'syncVisualFromCommand',
     cmdY: 'syncVisualFromCommand',
-    cmdYaw: 'syncVisualFromCommand'
+    cmdYaw: 'syncVisualFromCommand',
+    disabled(isDisabled) {
+      if (isDisabled) {
+        this.releaseMovePointer();
+        this.strafePointerActive = false;
+        this.strafeDirection = 0;
+      }
+    },
+    stickDisabled(isDisabled) {
+      if (isDisabled) {
+        this.releaseMovePointer();
+        this.strafePointerActive = false;
+        this.strafeDirection = 0;
+      }
+    }
   },
   mounted() {
     this.measureBase();
@@ -355,6 +399,7 @@ export default {
   --amp-stick-size: 128px;
   --amp-btn-size: 48px;
   --amp-state-btn-size: 40px;
+  --amp-action-btn-size: 36px;
   /* Keep the state column clear of the strafe buttons orbiting the stick. */
   --amp-state-offset: calc(
     var(--amp-stick-size) / 2 + var(--amp-orbit-radius) + var(--amp-btn-size) / 2 + 10px
@@ -398,6 +443,50 @@ export default {
   width: calc(var(--amp-state-offset) + var(--amp-state-btn-size) * 2 + 8px);
 }
 
+.amp-mobile-controls__pad--with-actions {
+  width: max(
+    calc(var(--amp-state-offset) + var(--amp-state-btn-size) * 2 + 8px),
+    calc(var(--amp-state-offset) + var(--amp-action-btn-size) * 4 + 18px)
+  );
+}
+
+.amp-mobile-controls__action-btn {
+  width: var(--amp-btn-size);
+  height: var(--amp-btn-size);
+  border-radius: 50%;
+  border: 1px solid var(--amp-mobile-glass-border);
+  background: var(--amp-mobile-glass);
+  color: rgb(var(--v-theme-on-surface));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.amp-mobile-controls__action-btn:not(.amp-mobile-controls__knockdown-btn):active:not(:disabled),
+.amp-mobile-controls__action-btn--active {
+  background: var(--amp-mobile-glass-active);
+  border-color: rgba(var(--v-theme-primary), 0.4);
+}
+
+/* Action buttons sit directly above the 2x2 state grid, clear of the strafe orbit. */
+.amp-mobile-controls__action-row {
+  position: absolute;
+  right: var(--amp-state-offset);
+  bottom: calc(var(--amp-state-btn-size) * 2 + 16px);
+  display: flex;
+  gap: 6px;
+  z-index: 3;
+}
+
+.amp-mobile-controls__action-btn.amp-mobile-controls__action-row-btn {
+  width: var(--amp-action-btn-size);
+  height: var(--amp-action-btn-size);
+}
+
 /* State-machine buttons sit left of the stick, clear of the strafe orbit. */
 .amp-mobile-controls__state-grid {
   position: absolute;
@@ -409,7 +498,7 @@ export default {
   z-index: 3;
 }
 
-.amp-mobile-controls__state-btn {
+.amp-mobile-controls__action-btn.amp-mobile-controls__state-btn {
   width: var(--amp-state-btn-size);
   height: var(--amp-state-btn-size);
 }
@@ -488,28 +577,6 @@ export default {
   --orbit-deg: -105deg;
 }
 
-.amp-mobile-controls__action-btn {
-  width: var(--amp-btn-size);
-  height: var(--amp-btn-size);
-  border-radius: 50%;
-  border: 1px solid var(--amp-mobile-glass-border);
-  background: var(--amp-mobile-glass);
-  color: rgb(var(--v-theme-on-surface));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background-color var(--transition), border-color var(--transition);
-}
-
-.amp-mobile-controls__action-btn:not(.amp-mobile-controls__knockdown-btn):active:not(:disabled),
-.amp-mobile-controls__action-btn--active {
-  background: var(--amp-mobile-glass-active);
-  border-color: rgba(var(--v-theme-primary), 0.4);
-}
-
 .amp-mobile-controls__orbit-btn:disabled {
   opacity: 0.4;
 }
@@ -523,5 +590,31 @@ export default {
 .amp-mobile-controls__knockdown-btn--pressed:not(:disabled) {
   background: rgba(var(--v-theme-secondary), 0.38);
   border-color: rgba(var(--v-theme-secondary), 0.55);
+}
+
+@media (max-width: 440px) {
+  .amp-mobile-controls {
+    --amp-stick-size: 112px;
+    --amp-btn-size: 42px;
+    --amp-state-btn-size: 36px;
+    --amp-action-btn-size: 32px;
+    --amp-orbit-radius: calc(var(--amp-stick-size) / 2 + var(--amp-btn-size) / 2 + 10px);
+    --amp-state-offset: calc(
+      var(--amp-stick-size) / 2 + var(--amp-orbit-radius) + var(--amp-btn-size) / 2 + 8px
+    );
+  }
+
+  .amp-mobile-controls__state-grid {
+    gap: 6px;
+  }
+
+  .amp-mobile-controls__action-row {
+    bottom: calc(var(--amp-state-btn-size) * 2 + 14px);
+  }
+
+  .amp-mobile-controls__stick-knob {
+    width: 46px;
+    height: 46px;
+  }
 }
 </style>
