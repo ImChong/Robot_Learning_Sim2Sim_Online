@@ -7,6 +7,7 @@ import {
   walkElements
 } from './xmlLite.js';
 import { compileUrdfToMjcfElement } from './urdfToMjcf.js';
+import { OBSTACLE_PRESET_COLORS } from '../theme.js';
 
 export const OBSTACLE_KIND_LABELS = {
   box: { en: 'Box', zh: '方块' },
@@ -29,7 +30,7 @@ export function createObstaclePreset(kind, idSuffix = '', overrides = {}) {
     rotationDeg: [0, 0, 0],
     size: [0.3, 0.3, 0.3], // half-extents or [radius, halfLen, scaleZ] depending on kind
     scale: [1, 1, 1],
-    color: '#e59247',
+    color: OBSTACLE_PRESET_COLORS.box,
     opacity: 1.0,
     collidable: true,
     dynamic: false,
@@ -47,14 +48,14 @@ export function createObstaclePreset(kind, idSuffix = '', overrides = {}) {
       name: 'Box',
       position: [0.9, 0.0, 0.12],
       size: [0.22, 0.22, 0.12],
-      color: '#e59247'
+      color: OBSTACLE_PRESET_COLORS.box
     });
   } else if (kind === 'sphere') {
     Object.assign(base, {
       name: 'Ball',
       position: [0.85, 0.0, 0.16],
       size: [0.14, 0.14, 0.14],
-      color: '#5ba8f7',
+      color: OBSTACLE_PRESET_COLORS.sphere,
       dynamic: true,
       mass: 1.2
     });
@@ -63,14 +64,14 @@ export function createObstaclePreset(kind, idSuffix = '', overrides = {}) {
       name: 'Cylinder',
       position: [1.0, 0.35, 0.2],
       size: [0.14, 0.2, 0.14], // radius=0.14, halfLen=0.2
-      color: '#6ec98c'
+      color: OBSTACLE_PRESET_COLORS.cylinder
     });
   } else if (kind === 'capsule') {
     Object.assign(base, {
       name: 'Capsule',
       position: [1.0, -0.35, 0.18],
       size: [0.09, 0.2, 0.09],
-      color: '#b789ec'
+      color: OBSTACLE_PRESET_COLORS.capsule
     });
   } else if (kind === 'ramp') {
     Object.assign(base, {
@@ -78,21 +79,21 @@ export function createObstaclePreset(kind, idSuffix = '', overrides = {}) {
       position: [1.4, 0.0, 0.12],
       rotationDeg: [0, -12, 0],
       size: [0.6, 0.45, 0.04],
-      color: '#d9a441'
+      color: OBSTACLE_PRESET_COLORS.ramp
     });
   } else if (kind === 'stairs') {
     Object.assign(base, {
       name: 'Stairs',
       position: [1.3, 0.0, 0.0],
       size: [0.28, 0.5, 0.07], // step depth/width/height
-      color: '#9aa4b2'
+      color: OBSTACLE_PRESET_COLORS.stairs
     });
   } else if (kind === 'hurdle') {
     Object.assign(base, {
       name: 'Hurdle',
       position: [1.1, 0.0, 0.18],
       size: [0.04, 0.55, 0.04],
-      color: '#ef6b6b'
+      color: OBSTACLE_PRESET_COLORS.hurdle
     });
   } else if (kind === 'mesh') {
     Object.assign(base, {
@@ -100,7 +101,7 @@ export function createObstaclePreset(kind, idSuffix = '', overrides = {}) {
       position: [1.0, 0.0, 0.2],
       size: [0.2, 0.2, 0.2],
       scale: [1, 1, 1],
-      color: '#7aa7ee',
+      color: OBSTACLE_PRESET_COLORS.mesh,
       collisionProxy: 'box'
     });
   }
@@ -144,7 +145,7 @@ function computeBodyInertia(obstacle) {
 }
 
 function hexColorToRgba(hexColor, opacity = 1.0) {
-  const cleaned = String(hexColor ?? '#e59247').replace('#', '').trim();
+  const cleaned = String(hexColor ?? OBSTACLE_PRESET_COLORS.box).replace('#', '').trim();
   const a = Math.max(0.05, Math.min(1, Number.isFinite(Number(opacity)) ? Number(opacity) : 1.0));
   if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
     const r = Number.parseInt(cleaned.slice(0, 2), 16) / 255;
@@ -152,7 +153,7 @@ function hexColorToRgba(hexColor, opacity = 1.0) {
     const b = Number.parseInt(cleaned.slice(4, 6), 16) / 255;
     return [r, g, b, a];
   }
-  return [0.9, 0.57, 0.28, a];
+  return [0.29, 0.31, 0.34, a];
 }
 
 function buildObstacleBodyElement(obstacle, meshAssetName) {
@@ -363,12 +364,12 @@ export function composePlaygroundSceneXml({
         name: 'pg_grid',
         type: '2d',
         builtin: 'checker',
-        rgb1: '0.16 0.18 0.21',
-        rgb2: '0.22 0.25 0.29',
+        rgb1: '0.10 0.10 0.10',
+        rgb2: '0.14 0.14 0.14',
         width: '512',
         height: '512',
         mark: 'edge',
-        markrgb: '0.45 0.55 0.7'
+        markrgb: '0.35 0.35 0.35'
       }),
       createElement('material', {
         name: 'pg_grid_mat',

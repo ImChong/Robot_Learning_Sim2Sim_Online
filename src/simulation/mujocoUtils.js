@@ -213,6 +213,7 @@ export async function reloadScene(mjcf_path) {
   for (const reflector of this.reflectors ?? []) {
     reflector.dispose?.();
   }
+  this.reflectors = [];
   disposeObject3D(previousRoot);
   const mujoco = this.mujoco;
   console.log('Loading scene:', mjcf_path);
@@ -701,6 +702,8 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
       mesh.renderOrder = -1;
     } else {
       mesh = new THREE.Mesh(geometry, currentMaterial);
+      mesh.userData.__origRgba = [color[0], color[1], color[2], alpha];
+      mesh.userData.__origVisible = true;
     }
 
     mesh.castShadow = g == 0 ? false : true;

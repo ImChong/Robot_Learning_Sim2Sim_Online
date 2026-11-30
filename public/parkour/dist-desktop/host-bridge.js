@@ -15,29 +15,43 @@
     { size: 512, multisample: 4 }
   ];
 
-  /** Mirrors src/simulation/theme.js (main-site AMP / Tracking). */
+  /** Mirrors src/simulation/theme.js (Dark B · Notion Charcoal, Light D · Warm Paper + B dot-matrix floor). */
   const SIMULATION_THEME_SETTINGS = {
     dark: {
       lightIntensityScale: 1,
-      ambientIntensity: 0.18,
-      backgroundRgb: [0.11, 0.18, 0.28],
-      sonicHemiSky: 0x6a8aaa,
-      sonicHemiGround: 0x2a3a28,
-      sonicHemiIntensity: 0.4,
-      sonicFillColor: 0x80c0ff,
-      sonicFillIntensity: 0.48,
-      sonicRimIntensity: 0.36
+      ambientIntensity: 0.22,
+      backgroundRgb: [0.014, 0.014, 0.014],
+      sonicHemiSky: 0xd4d6d8,
+      sonicHemiGround: 0x1f1f1f,
+      sonicHemiIntensity: 0.44,
+      sonicFillColor: 0xe6ecf5,
+      sonicFillIntensity: 0.56,
+      sonicRimColor: 0xf4f6fa,
+      sonicRimIntensity: 0.4,
+      floor: {
+        base: '#171717',
+        grid: '#232322',
+        dotMinor: '#42423f',
+        dotMajor: '#696864'
+      }
     },
     light: {
-      lightIntensityScale: 1,
-      ambientIntensity: 0.1,
-      backgroundRgb: [0.15, 0.25, 0.35],
-      sonicHemiSky: 0x6a8aaa,
-      sonicHemiGround: 0x2a3a28,
-      sonicHemiIntensity: 0.12,
-      sonicFillColor: 0x80c0ff,
-      sonicFillIntensity: 0.18,
-      sonicRimIntensity: 0.12
+      lightIntensityScale: 0.75,
+      ambientIntensity: 0.22,
+      backgroundRgb: [0.945, 0.935, 0.905],
+      sonicHemiSky: 0xffffff,
+      sonicHemiGround: 0xc2beb4,
+      sonicHemiIntensity: 0.5,
+      sonicFillColor: 0xe4ecf8,
+      sonicFillIntensity: 0.46,
+      sonicRimColor: 0xffffff,
+      sonicRimIntensity: 0.42,
+      floor: {
+        base: '#a7a399',
+        grid: '#959086',
+        dotMinor: '#7f7a70',
+        dotMajor: '#5c574e'
+      }
     }
   };
 
@@ -62,6 +76,126 @@
       demo.scene?.remove(light);
       light.dispose?.();
       demo[key] = null;
+    }
+  }
+
+  function drawParkourDotMatrixRgba(floorSpec) {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return null;
+    }
+
+    ctx.fillStyle = floorSpec.base;
+    ctx.fillRect(0, 0, size, size);
+
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 2400; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const v = rand() > 0.5 ? 255 : 0;
+      ctx.fillStyle = `rgba(${v},${v},${v},0.02)`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+
+    ctx.strokeStyle = floorSpec.grid;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 1.5;
+    for (const p0 of [0, 256]) {
+      ctx.beginPath();
+      ctx.moveTo(p0, 0);
+      ctx.lineTo(p0, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p0);
+      ctx.lineTo(size, p0);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1.0;
+
+    for (let ix = 0; ix < size; ix += 64) {
+      for (let iy = 0; iy < size; iy += 64) {
+        const isMajor = (ix % 256 === 0) && (iy % 256 === 0);
+        ctx.fillStyle = isMajor ? floorSpec.dotMajor : floorSpec.dotMinor;
+        const radius = isMajor ? 2.4 : 1.5;
+        ctx.beginPath();
+        ctx.arc(ix, iy, radius, 0, Math.PI * 2);
+        ctx.fill();
+        if (isMajor) {
+          if (ix === 0) {
+            ctx.beginPath();
+            ctx.arc(size, iy, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (iy === 0) {
+            ctx.beginPath();
+            ctx.arc(ix, size, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (ix === 0 && iy === 0) {
+            ctx.beginPath();
+            ctx.arc(size, size, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    return new Uint8Array(ctx.getImageData(0, 0, size, size).data);
+  }
+
+  function applyParkourFloorDotMatrix(demo, settings) {
+    if (!demo || !settings?.floor) {
+      return;
+    }
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return;
+    }
+    const reflectors = demo.reflectors || [];
+    if (reflectors.length === 0) {
+      demo._pendingFloorTheme = demo.visualThemeName;
+      return;
+    }
+
+    const targetTheme = demo.visualThemeName;
+    const allMatch = reflectors.every((r) => r?.material?.map?.__parkourFloorTheme === targetTheme);
+    if (demo._appliedFloorTheme === targetTheme && allMatch) {
+      demo._pendingFloorTheme = undefined;
+      return;
+    }
+
+    const rgbaBytes = drawParkourDotMatrixRgba(settings.floor);
+    if (!rgbaBytes) {
+      return;
+    }
+
+    let updated = false;
+    for (const reflector of reflectors) {
+      const map = reflector?.material?.map;
+      if (!map) {
+        continue;
+      }
+      map.image = { data: rgbaBytes, width: 512, height: 512 };
+      if (demo.renderer?.outputEncoding !== undefined) {
+        map.encoding = demo.renderer.outputEncoding;
+      }
+      map.needsUpdate = true;
+      map.__parkourFloorTheme = targetTheme;
+      reflector.material.color?.setRGB?.(1, 1, 1);
+      reflector.material.needsUpdate = true;
+      updated = true;
+    }
+
+    if (updated) {
+      demo._appliedFloorTheme = targetTheme;
+      demo._pendingFloorTheme = undefined;
     }
   }
 
@@ -96,6 +230,7 @@
     }
 
     if (demo.sonicRim) {
+      demo.sonicRim.color?.setHex?.(settings.sonicRimColor);
       demo.sonicRim.intensity = settings.sonicRimIntensity;
     }
 
@@ -118,6 +253,7 @@
       demo.renderer.toneMappingExposure = 1;
     }
 
+    applyParkourFloorDotMatrix(demo, settings);
     demo.render?.();
   }
 
@@ -492,6 +628,17 @@
     }
   }
 
+  function applyPendingFloorTheme(demo) {
+    if (!demo._pendingFloorTheme) {
+      return;
+    }
+    const reflectors = demo.reflectors || [];
+    if (reflectors.length === 0) {
+      return;
+    }
+    applyParkourFloorDotMatrix(demo, getVisualThemeSettings(demo._pendingFloorTheme));
+  }
+
   function startStatsReporter() {
     if (statsTimer !== null) {
       return;
@@ -502,6 +649,7 @@
         return;
       }
       applyPendingReflectionQuality(demo);
+      applyPendingFloorTheme(demo);
       post('stats', { simStepHz: demo.getSimStepHz() });
     }, 500);
   }
