@@ -1722,6 +1722,10 @@ export default {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
+
+  .pipeline-shell-mobile .pipeline-legend {
+    max-width: calc(100% - 168px);
+  }
 }
 
 </style>
