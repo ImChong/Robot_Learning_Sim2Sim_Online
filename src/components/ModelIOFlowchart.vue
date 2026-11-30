@@ -10,6 +10,7 @@
   >
     <v-btn
       v-show="!isSmallScreen || !expanded"
+      ref="toggleBtn"
       class="model-io-toggle"
       :class="{ 'model-io-toggle-mobile': isSmallScreen }"
       size="small"
@@ -19,32 +20,37 @@
       :aria-expanded="expanded"
       @click="togglePanel"
     >
-      <v-icon icon="ph-graph" />
+      <v-icon icon="ph-graph" aria-hidden="true" />
       <span v-if="!isSmallScreen" class="ml-2">{{ expanded ? t.collapsePanel : t.expandPanel }}</span>
       <span v-else class="ml-2">{{ t.expandShort }}</span>
     </v-btn>
 
-    <div
-      v-if="isSmallScreen && expanded"
-      class="model-io-backdrop"
-      aria-hidden="true"
-      @click="closePanel"
+    <dialog
+      ref="mobileSheetDialog"
+      class="model-io-sheet-dialog"
+      closedby="any"
+      :aria-label="t.panelTitle"
+      @cancel.prevent="closePanel"
+      @close="onMobileDialogClose"
+      @pointerdown="onMobileDialogPointerDown"
+      @pointerup="onMobileDialogPointerUp"
     />
 
-    <v-card
-      v-show="expanded"
-      ref="panelCard"
-      :class="[
-        'model-io-panel',
-        {
-          'model-io-panel-sheet': isSmallScreen,
-          'model-io-panel-desktop': !isSmallScreen
-        }
-      ]"
-      :style="desktopPanelStyle"
-      role="region"
-      :aria-label="t.panelTitle"
-    >
+    <Teleport :to="mobileSheetHost" :disabled="!isSmallScreen || !mobileSheetHost">
+      <v-card
+        v-show="expanded"
+        ref="panelCard"
+        :class="[
+          'model-io-panel',
+          {
+            'model-io-panel-sheet': isSmallScreen,
+            'model-io-panel-desktop': !isSmallScreen
+          }
+        ]"
+        :style="desktopPanelStyle"
+        :role="isSmallScreen ? undefined : 'region'"
+        :aria-label="isSmallScreen ? undefined : t.panelTitle"
+      >
       <v-card-title class="model-io-title">
         <span>{{ t.panelTitle }}</span>
         <v-chip v-if="telemetry.ready" size="x-small" color="primary" variant="tonal" label>
@@ -156,23 +162,47 @@
         <div
           class="model-io-resize-handle model-io-resize-e"
           role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          :aria-valuenow="panelWidth"
           :aria-label="t.resizeWidth"
-          @mousedown.prevent="startPanelResize('e', $event)"
+          @pointerdown="startPanelResize('e', $event)"
+          @pointermove="onPanelResizeMove"
+          @pointerup="endPanelResize"
+          @pointercancel="endPanelResize"
+          @lostpointercapture="endPanelResize"
+          @keydown="onPanelResizeKeydown('e', $event)"
         />
         <div
           class="model-io-resize-handle model-io-resize-n"
           role="separator"
+          tabindex="0"
+          aria-orientation="horizontal"
+          :aria-valuenow="panelHeight"
           :aria-label="t.resizeHeight"
-          @mousedown.prevent="startPanelResize('n', $event)"
+          @pointerdown="startPanelResize('n', $event)"
+          @pointermove="onPanelResizeMove"
+          @pointerup="endPanelResize"
+          @pointercancel="endPanelResize"
+          @lostpointercapture="endPanelResize"
+          @keydown="onPanelResizeKeydown('n', $event)"
         />
         <div
           class="model-io-resize-handle model-io-resize-ne"
           role="separator"
+          tabindex="0"
+          :aria-valuenow="panelWidth"
           :aria-label="t.resizeBoth"
-          @mousedown.prevent="startPanelResize('ne', $event)"
+          @pointerdown="startPanelResize('ne', $event)"
+          @pointermove="onPanelResizeMove"
+          @pointerup="endPanelResize"
+          @pointercancel="endPanelResize"
+          @lostpointercapture="endPanelResize"
+          @keydown="onPanelResizeKeydown('ne', $event)"
         />
       </template>
-    </v-card>
+      </v-card>
+    </Teleport>
   </div>
 </template>
 
@@ -357,7 +387,9 @@ export default {
       scopeWindowSeconds,
       panelWidth: panelSize.width,
       panelHeight: panelSize.height,
-      panelResize: null
+      panelResize: null,
+      mobileSheetHost: null,
+      isDocumentHidden: typeof document !== 'undefined' && Boolean(document.hidden)
     };
   },
   computed: {
@@ -470,9 +502,11 @@ export default {
         this.telemetry = { ready: false };
         clearScopeBuffer(this.signalScope);
         this.scopeSnapshot = getScopeSnapshot(this.signalScope);
+        this.syncPollState();
         return;
       }
       this.refreshTelemetry();
+      this.syncPollState();
     },
     language() {
       this.refreshTelemetry();
@@ -482,15 +516,12 @@ export default {
         this.refreshTelemetry();
       }
     },
-    isSmallScreen(isSmall) {
-      // Leaving the mobile layout with the sheet open must also release the
-      // body scroll lock, or the desktop page stays frozen.
-      document.body.classList.toggle('model-io-sheet-open', isSmall && this.expanded);
+    isSmallScreen() {
+      this.$nextTick(() => this.syncMobileSheetDialog());
     },
-    expanded(isOpen) {
-      if (this.isSmallScreen) {
-        document.body.classList.toggle('model-io-sheet-open', isOpen);
-      }
+    expanded() {
+      this.$nextTick(() => this.syncMobileSheetDialog());
+      this.syncPollState();
     },
     mobileControlsCollapsed(collapsed, wasCollapsed) {
       if (this.isSmallScreen && this.expanded && !collapsed && wasCollapsed) {
@@ -498,20 +529,30 @@ export default {
       }
     },
     pollIntervalMs() {
-      this.startPoll();
+      this.syncPollState();
     }
   },
   mounted() {
-    this.startPoll();
-    this._onPanelResizeMove = (e) => this.onPanelResizeMove(e);
-    this._onPanelResizeEnd = () => this.endPanelResize();
+    this.mobileSheetHost = this.$refs.mobileSheetDialog ?? null;
+    this._onVisibilityChange = () => {
+      this.isDocumentHidden = Boolean(document.hidden);
+      this.syncPollState();
+    };
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+    this.syncPollState();
+    this.$nextTick(() => this.syncMobileSheetDialog());
     window.addEventListener('resize', this.onWindowResize);
   },
   beforeUnmount() {
     this.stopPoll();
+    if (this._onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
     this.endPanelResize();
     window.removeEventListener('resize', this.onWindowResize);
-    document.body.classList.remove('model-io-sheet-open');
+    if (this.$refs.mobileSheetDialog?.open) {
+      this.$refs.mobileSheetDialog.close();
+    }
     document.body.classList.remove('model-io-panel-resizing');
   },
   methods: {
@@ -527,19 +568,24 @@ export default {
       if (this.isSmallScreen) {
         return;
       }
+      if (event.pointerType === 'mouse' && event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.currentTarget?.setPointerCapture?.(event.pointerId);
       this.panelResize = {
         edge,
+        pointerId: event.pointerId,
+        target: event.currentTarget ?? null,
         startX: event.clientX,
         startY: event.clientY,
         startW: this.panelWidth,
         startH: this.panelHeight
       };
-      document.addEventListener('mousemove', this._onPanelResizeMove);
-      document.addEventListener('mouseup', this._onPanelResizeEnd);
       document.body.classList.add('model-io-panel-resizing');
     },
     onPanelResizeMove(event) {
-      if (!this.panelResize) {
+      if (!this.panelResize || (event.pointerId != null && this.panelResize.pointerId !== event.pointerId)) {
         return;
       }
       const dx = event.clientX - this.panelResize.startX;
@@ -560,23 +606,56 @@ export default {
         edge === 'e' ? 'ew-resize' : edge === 'n' ? 'ns-resize' : 'nesw-resize';
       document.body.style.cursor = cursor;
     },
-    endPanelResize() {
+    endPanelResize(event) {
       if (!this.panelResize) {
         return;
       }
+      if (event?.pointerId != null && this.panelResize.pointerId !== event.pointerId) {
+        return;
+      }
+      const { target, pointerId } = this.panelResize;
+      if (pointerId != null && target?.hasPointerCapture?.(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
       this.panelResize = null;
-      document.removeEventListener('mousemove', this._onPanelResizeMove);
-      document.removeEventListener('mouseup', this._onPanelResizeEnd);
       document.body.classList.remove('model-io-panel-resizing');
       document.body.style.cursor = '';
       savePanelSize(this.panelWidth, this.panelHeight);
     },
-    startPoll() {
+    onPanelResizeKeydown(edge, event) {
+      if (this.isSmallScreen) {
+        return;
+      }
+      const step = event.shiftKey ? 48 : 16;
+      let dw = 0;
+      let dh = 0;
+      if (edge.includes('e')) {
+        if (event.key === 'ArrowRight') dw = step;
+        if (event.key === 'ArrowLeft') dw = -step;
+      }
+      if (edge.includes('n')) {
+        if (event.key === 'ArrowUp') dh = step;
+        if (event.key === 'ArrowDown') dh = -step;
+      }
+      if (dw === 0 && dh === 0) {
+        return;
+      }
+      event.preventDefault();
+      const clamped = clampPanelSize(this.panelWidth + dw, this.panelHeight + dh);
+      this.panelWidth = clamped.width;
+      this.panelHeight = clamped.height;
+      savePanelSize(this.panelWidth, this.panelHeight);
+    },
+    syncPollState() {
       this.stopPoll();
+      if (!this.expanded || !this.ready || this.isDocumentHidden) {
+        return;
+      }
+      this.pollTick();
       this.pollTimer = setInterval(() => this.pollTick(), this.pollIntervalMs);
     },
     pollTick() {
-      if (!this.expanded || !this.ready) {
+      if (!this.expanded || !this.ready || this.isDocumentHidden) {
         return;
       }
       const showsTelemetry = this.viewTab === 'graph' || this.viewTab === 'stack';
@@ -602,6 +681,68 @@ export default {
     },
     closePanel() {
       this.expanded = false;
+    },
+    syncMobileSheetDialog() {
+      const dialog = this.$refs.mobileSheetDialog;
+      if (!dialog) {
+        return;
+      }
+      const shouldOpenModal = Boolean(this.isSmallScreen && this.expanded);
+      if (shouldOpenModal) {
+        if (!dialog.open && typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        }
+      } else if (dialog.open && typeof dialog.close === 'function') {
+        dialog.close();
+      }
+    },
+    onMobileDialogClose() {
+      if (this.expanded) {
+        this.expanded = false;
+      }
+      if (this.isSmallScreen) {
+        this.$nextTick(() => {
+          this.$refs.toggleBtn?.$el?.focus?.();
+        });
+      }
+    },
+    isEventOutsideRect(event, rect) {
+      if (!rect || (event.clientX === 0 && event.clientY === 0)) {
+        return false;
+      }
+      return (
+        event.clientX < rect.left
+        || event.clientX > rect.right
+        || event.clientY < rect.top
+        || event.clientY > rect.bottom
+      );
+    },
+    onMobileDialogPointerDown(event) {
+      if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) {
+        this._sheetBackdropDown = false;
+        return;
+      }
+      const dialog = this.$refs.mobileSheetDialog;
+      this._sheetBackdropDown = Boolean(
+        dialog
+        && event.target === dialog
+        && this.isEventOutsideRect(event, dialog.getBoundingClientRect())
+      );
+    },
+    onMobileDialogPointerUp(event) {
+      const wasDown = this._sheetBackdropDown;
+      this._sheetBackdropDown = false;
+      if (!wasDown || (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype)) {
+        return;
+      }
+      const dialog = this.$refs.mobileSheetDialog;
+      if (
+        dialog
+        && event.target === dialog
+        && this.isEventOutsideRect(event, dialog.getBoundingClientRect())
+      ) {
+        this.closePanel();
+      }
     },
     refreshTelemetry() {
       this.telemetryAt = performance.now();
@@ -726,7 +867,7 @@ export default {
 
 .model-io-dock-mobile .model-io-toggle,
 .model-io-dock-mobile .model-io-panel,
-.model-io-dock-mobile .model-io-backdrop {
+.model-io-dock-mobile .model-io-sheet-dialog {
   pointer-events: auto;
 }
 
@@ -749,10 +890,28 @@ export default {
   display: none;
 }
 
-.model-io-backdrop {
+.model-io-sheet-dialog {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+.model-io-sheet-dialog:modal {
   position: fixed;
-  inset: 0;
-  z-index: var(--z-sheet-backdrop);
+  inset: auto 12px calc(12px + constant(safe-area-inset-bottom) + var(--vvp-offset-bottom, 0px)) 12px;
+  inset: auto 12px calc(12px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px)) 12px;
+  width: auto;
+  max-height: min(58dvh, calc(100dvh - var(--header-h, 56px) - 24px));
+  border-radius: var(--radius);
+  overscroll-behavior: contain;
+}
+
+.model-io-sheet-dialog:modal::backdrop {
   background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(2px);
 }
@@ -789,23 +948,19 @@ export default {
 }
 
 .model-io-panel-sheet {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(12px + constant(safe-area-inset-bottom) + var(--vvp-offset-bottom, 0px));
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px));
-  width: auto !important;
+  position: relative;
+  width: 100% !important;
   max-width: none;
   max-height: min(58dvh, calc(100dvh - var(--header-h, 56px) - 24px));
   margin: 0;
   border-radius: var(--radius);
-  z-index: var(--z-sheet);
 }
 
 .model-io-panel-sheet .model-io-body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
   padding-bottom: 12px;
 }
 
@@ -924,13 +1079,8 @@ export default {
 </style>
 
 <style>
-/* 移动端底部抽屉打开时禁止背景滚动 */
-body.model-io-sheet-open {
-  overflow: hidden;
-  touch-action: none;
-}
-
 body.model-io-panel-resizing {
+  -webkit-user-select: none;
   user-select: none;
 }
 </style>

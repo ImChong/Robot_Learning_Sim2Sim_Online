@@ -152,12 +152,12 @@ export function exportPlaygroundConfig(config, fileManifest = {}) {
       })),
       sceneMeshFiles: fileManifest.sceneMeshFiles ?? []
     },
-    robot: JSON.parse(JSON.stringify(config.robot)),
-    sim: JSON.parse(JSON.stringify(config.sim)),
-    commands: JSON.parse(JSON.stringify(config.commands)),
+    robot: config.robot,
+    sim: config.sim,
+    commands: config.commands,
     activePolicyId: config.activePolicyId,
-    policies: JSON.parse(JSON.stringify(config.policies)),
-    obstacles: JSON.parse(JSON.stringify(config.obstacles ?? []))
+    policies: config.policies,
+    obstacles: config.obstacles ?? []
   };
   return JSON.stringify(payload, null, 2);
 }

@@ -155,6 +155,28 @@ export class MuJoCoDemo {
     this._onWindowResizeBound = this.onWindowResize.bind(this);
     window.addEventListener('resize', this._onWindowResizeBound);
 
+    this._isDocumentHidden = typeof document !== 'undefined' && Boolean(document.hidden);
+    this._visibilityResumeResolve = null;
+    if (typeof document !== 'undefined') {
+      this._onVisibilityChangeBound = () => {
+        const hidden = Boolean(document.hidden);
+        this._isDocumentHidden = hidden;
+        if (hidden) {
+          this.simStepHz = 0;
+          this._stepFrameCount = 0;
+        } else {
+          this._stepLastTime = performance.now();
+          this._lastRenderTime = 0;
+          if (this._visibilityResumeResolve) {
+            const resolve = this._visibilityResumeResolve;
+            this._visibilityResumeResolve = null;
+            resolve();
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', this._onVisibilityChangeBound);
+    }
+
     this.dragStateManager = new DragStateManager(this.scene, this.renderer, this.camera, this.container.parentElement, this.controls);
 
     this.followEnabled = false;
@@ -309,7 +331,7 @@ export class MuJoCoDemo {
       return;
     }
     preloadPolicyAssets(policyPath, onnxPath);
-    ensureSceneAssetsForPath(this.mujoco, scenePath ?? defaultScene).catch(() => {});
+    ensureSceneAssetsForPath(this.mujoco, scenePath ?? defaultScene, undefined, { priority: 'low' }).catch(() => {});
   }
 
   applySceneView(view) {
@@ -428,6 +450,15 @@ export class MuJoCoDemo {
     }
     this._disposed = true;
     this.alive = false;
+    if (this._visibilityResumeResolve) {
+      const resolve = this._visibilityResumeResolve;
+      this._visibilityResumeResolve = null;
+      resolve();
+    }
+    if (this._onVisibilityChangeBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChangeBound);
+      this._onVisibilityChangeBound = null;
+    }
 
     this.dragStateManager?.dispose?.();
     this.dragStateManager = null;
@@ -745,6 +776,16 @@ export class MuJoCoDemo {
     }
 
     while (this.alive) {
+      if (this._isDocumentHidden) {
+        this.simStepHz = 0;
+        this._stepFrameCount = 0;
+        const { promise, resolve } = Promise.withResolvers();
+        this._visibilityResumeResolve = resolve;
+        await promise;
+        this._visibilityResumeResolve = null;
+        this._stepLastTime = performance.now();
+        continue;
+      }
       const loopStart = performance.now();
 
       if (!this.params.paused && this.model && this.data && this.simulation && this.policyRunner) {
@@ -1237,7 +1278,7 @@ export class MuJoCoDemo {
   }
 
   render() {
-    if (!this.model || !this.data || !this.simulation) {
+    if (this._isDocumentHidden || !this.model || !this.data || !this.simulation) {
       return;
     }
     const now = performance.now();

@@ -365,7 +365,7 @@
 </template>
 
 <script setup>
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
 import loadMujoco from '@/simulation/loadMujoco.js';
 import { playgroundTranslations } from '@/components/playground/playgroundI18n.js';
 import { PLAYGROUND_GUIDE_STEPS } from '@/components/playground/guideSteps.js';
@@ -811,10 +811,25 @@ function addPolicy() {
   scheduleAutoSave(false);
 }
 
+function clonePlainData(value) {
+  const raw = toRaw(value);
+  if (Array.isArray(raw)) {
+    return raw.map(clonePlainData);
+  }
+  if (raw && typeof raw === 'object') {
+    const copy = {};
+    for (const [key, entry] of Object.entries(raw)) {
+      copy[key] = clonePlainData(entry);
+    }
+    return copy;
+  }
+  return raw;
+}
+
 function duplicatePolicy(policyId) {
   const src = config.policies.find((p) => p.id === policyId);
   if (!src) return;
-  const copy = JSON.parse(JSON.stringify(src));
+  const copy = clonePlainData(src);
   copy.id = `pol_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
   copy.name = `${src.name} (copy)`;
   config.policies.push(copy);
@@ -956,7 +971,7 @@ async function updateObstacle({ obstacle, structural }) {
 async function duplicateObstacle(obsId) {
   const src = config.obstacles.find((o) => o.id === obsId);
   if (!src) return;
-  const copy = JSON.parse(JSON.stringify(src));
+  const copy = clonePlainData(src);
   copy.id = `obs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
   copy.name = `${src.name} (copy)`;
   copy.position = [src.position[0] + 0.35, src.position[1], src.position[2]];
@@ -1458,28 +1473,50 @@ watch(() => props.visualTheme, (theme) => {
   engine?.setVisualTheme(theme);
 });
 
-watch(() => config.sim.autoRepeatPhase, (autoRepeat) => {
+function syncAutoPhaseTimer() {
   clearInterval(autoPhaseTimer);
   autoPhaseTimer = null;
-  if (autoRepeat) {
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (config.sim.autoRepeatPhase && !hidden) {
     autoPhaseTimer = setInterval(() => {
       if (isRunning.value && !isPaused.value) {
         triggerPhase();
       }
     }, 3500);
   }
-});
+}
 
-onMounted(async () => {
-  document.addEventListener('keydown', handleKeyDown);
-  document.addEventListener('keyup', handleKeyUp);
-
+function syncTelemetryTimer() {
+  clearInterval(telemetryTimer);
+  telemetryTimer = null;
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (hidden) {
+    return;
+  }
   telemetryTimer = setInterval(() => {
     if (engine) {
       const snap = engine.getTelemetrySnapshot();
       Object.assign(telemetry, snap);
     }
   }, 150);
+}
+
+function handleVisibilityChange() {
+  syncTelemetryTimer();
+  syncAutoPhaseTimer();
+}
+
+watch(() => config.sim.autoRepeatPhase, () => {
+  syncAutoPhaseTimer();
+});
+
+onMounted(async () => {
+  document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('keyup', handleKeyUp);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  syncTelemetryTimer();
+  syncAutoPhaseTimer();
 
   // Restore auto-saved config & cached IndexedDB assets
   const savedJson = loadPlaygroundConfigLocal();
@@ -1542,10 +1579,13 @@ onMounted(async () => {
 
 onBeforeUnmount(async () => {
   clearInterval(telemetryTimer);
+  telemetryTimer = null;
   clearInterval(autoPhaseTimer);
+  autoPhaseTimer = null;
   clearTimeout(saveTimer);
   document.removeEventListener('keydown', handleKeyDown);
   document.removeEventListener('keyup', handleKeyUp);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   await engine?.dispose?.();
   engine = null;
 });

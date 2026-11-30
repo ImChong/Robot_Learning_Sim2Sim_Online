@@ -530,6 +530,7 @@
             variant="tonal"
             color="primary"
             :disabled="state !== 1"
+            :aria-pressed="Boolean(complianceEnabled)"
             @click="toggleCompliance"
           >
             {{ complianceEnabled ? t.on : t.off }}
@@ -552,7 +553,7 @@
 
         <template v-if="isTrackingPolicy">
         <v-divider class="my-2"/>
-        <div class="motion-status" v-if="trackingState" role="status" aria-live="polite">
+        <div class="motion-status" v-if="trackingState" role="status">
           <div class="status-legend" v-if="trackingState.available">
             <span class="status-name">{{ t.currentMotion }}: {{ trackingState.currentName }}</span>
           </div>
@@ -602,8 +603,13 @@
               class="motion-chip"
               size="x-small"
               role="button"
+              :tabindex="item.disabled ? -1 : 0"
+              :aria-pressed="currentMotion === item.value ? 'true' : 'false'"
               :aria-label="item.title"
               @click="onMotionChange(item.value)"
+              @keydown.enter.prevent="!item.disabled && onMotionChange(item.value)"
+              @keydown.space.prevent
+              @keyup.space="!item.disabled && onMotionChange(item.value)"
             >
               {{ item.title }}
             </v-chip>
@@ -677,6 +683,7 @@
             variant="tonal"
             color="primary"
             :disabled="state !== 1"
+            :aria-pressed="Boolean(cameraFollowEnabled)"
             @click="toggleCameraFollow"
           >
             {{ cameraFollowEnabled ? t.on : t.off }}
@@ -689,6 +696,7 @@
             variant="tonal"
             :color="microduckChaseEnabled ? 'primary' : 'secondary'"
             :disabled="state !== 1"
+            :aria-pressed="Boolean(microduckChaseEnabled)"
             data-test="microduck-chase-toggle"
             @click="toggleMicroduckChaseCamera"
           >
@@ -746,20 +754,43 @@
         <div
           class="controls-resize-handle controls-resize-w"
           role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          :aria-valuenow="controlPanelWidth"
           :aria-label="t.resizeControlWidth"
-          @mousedown.prevent="startControlPanelResize('w', $event)"
+          @pointerdown="startControlPanelResize('w', $event)"
+          @pointermove="onControlPanelResizeMove"
+          @pointerup="endControlPanelResize"
+          @pointercancel="endControlPanelResize"
+          @lostpointercapture="endControlPanelResize"
+          @keydown="onControlPanelResizeKeydown('w', $event)"
         />
         <div
           class="controls-resize-handle controls-resize-s"
           role="separator"
+          tabindex="0"
+          aria-orientation="horizontal"
+          :aria-valuenow="controlPanelHeight"
           :aria-label="t.resizeControlHeight"
-          @mousedown.prevent="startControlPanelResize('s', $event)"
+          @pointerdown="startControlPanelResize('s', $event)"
+          @pointermove="onControlPanelResizeMove"
+          @pointerup="endControlPanelResize"
+          @pointercancel="endControlPanelResize"
+          @lostpointercapture="endControlPanelResize"
+          @keydown="onControlPanelResizeKeydown('s', $event)"
         />
         <div
           class="controls-resize-handle controls-resize-sw"
           role="separator"
+          tabindex="0"
+          :aria-valuenow="controlPanelWidth"
           :aria-label="t.resizeControlBoth"
-          @mousedown.prevent="startControlPanelResize('sw', $event)"
+          @pointerdown="startControlPanelResize('sw', $event)"
+          @pointermove="onControlPanelResizeMove"
+          @pointerup="endControlPanelResize"
+          @pointercancel="endControlPanelResize"
+          @lostpointercapture="endControlPanelResize"
+          @keydown="onControlPanelResizeKeydown('sw', $event)"
         />
       </template>
     </v-card>
@@ -853,6 +884,16 @@
           {{ t.parkourDepthDiagnosticClose }}
         </v-btn>
         <v-spacer />
+        <span
+          v-if="parkourDepthDiagnosticCopyStatus === 'failed'"
+          class="text-caption text-error me-2"
+          role="status"
+        >
+          {{ t.parkourDepthDiagnosticCopyFailed }}
+        </span>
+        <span v-else class="sr-only" role="status">
+          {{ parkourDepthDiagnosticCopied ? t.parkourDepthDiagnosticCopied : '' }}
+        </span>
         <v-btn color="primary" @click="copyParkourDepthDiagnostic">
           {{
             parkourDepthDiagnosticCopied
@@ -872,6 +913,7 @@ import ModelIOFlowchart from '@/components/ModelIOFlowchart.vue';
 import AmpMobileJoystick from '@/components/AmpMobileJoystick.vue';
 import ParkourMobileJoystick from '@/components/ParkourMobileJoystick.vue';
 import { showExternalSourceLinks } from '@/config/siteLinks.js';
+import { createTaskYielder } from '@/utils/yieldToMain.js';
 import {
   clampControlPanelSize,
   loadControlPanelSize,
@@ -1041,6 +1083,7 @@ const translations = {
     parkourDepthDiagnosticTitle: 'Parkour depth diagnostic',
     parkourDepthDiagnosticCopy: 'Copy report',
     parkourDepthDiagnosticCopied: 'Copied',
+    parkourDepthDiagnosticCopyFailed: 'Clipboard copy failed — copy the report manually.',
     parkourDepthDiagnosticClose: 'Close',
     parkourDepthDiagnosticHealthy: 'Depth preview and readback look healthy.',
     parkourReset: 'Restart run',
@@ -1216,6 +1259,7 @@ const translations = {
     parkourDepthDiagnosticTitle: '跑酷深度诊断',
     parkourDepthDiagnosticCopy: '复制报告',
     parkourDepthDiagnosticCopied: '已复制',
+    parkourDepthDiagnosticCopyFailed: '剪贴板复制失败，请手动选中复制。',
     parkourDepthDiagnosticClose: '关闭',
     parkourDepthDiagnosticHealthy: '深度预览与 GPU 回读数据看起来正常。',
     parkourReset: '重新开始',
@@ -1427,6 +1471,7 @@ export default {
     parkourDepthDiagnosticReport: null,
     parkourDepthDiagnosticText: '',
     parkourDepthDiagnosticCopied: false,
+    parkourDepthDiagnosticCopyStatus: '',
     parkourFrameMounted: false,
     bfmFps: null,
     bfmSimTime: null,
@@ -1508,7 +1553,7 @@ export default {
       return this.motionItems.some((item) => !item.disabled);
     },
     motionItems() {
-      const names = [...this.availableMotions].sort((a, b) => {
+      const names = this.availableMotions.toSorted((a, b) => {
         if (a === 'default') {
           return -1;
         }
@@ -2147,8 +2192,10 @@ export default {
       let invalid = 0;
       let failed = 0;
       const prefix = '[new] ';
+      const maybeYield = createTaskYielder(50);
 
       for (const file of fileList) {
+        await maybeYield();
         try {
           // Add a 5MB size limit check to prevent Uncontrolled Resource Consumption (DoS)
           // parsing large JSON files could block the UI thread or cause OOM
@@ -2456,14 +2503,18 @@ export default {
       try {
         await navigator.clipboard.writeText(text);
         if (!silent) {
+          clearTimeout(this._diagnosticCopyTimer);
           this.parkourDepthDiagnosticCopied = true;
-          window.setTimeout(() => {
+          this.parkourDepthDiagnosticCopyStatus = 'copied';
+          this._diagnosticCopyTimer = window.setTimeout(() => {
             this.parkourDepthDiagnosticCopied = false;
+            this.parkourDepthDiagnosticCopyStatus = '';
           }, 2000);
         }
       } catch {
         if (!silent) {
           this.parkourDepthDiagnosticCopied = false;
+          this.parkourDepthDiagnosticCopyStatus = 'failed';
         }
       }
     },
@@ -3483,7 +3534,7 @@ export default {
       if (!frame || event.source !== frame.contentWindow) {
         return;
       }
-      if (event.origin !== window.location.origin) {
+      if (typeof event.origin !== 'string' || event.origin === 'null' || event.origin !== window.location.origin) {
         return;
       }
       const data = event.data;
@@ -3702,19 +3753,27 @@ export default {
       if (this.isSmallScreen) {
         return;
       }
+      if (event.pointerType === 'mouse' && event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.currentTarget?.setPointerCapture?.(event.pointerId);
       this.controlPanelResize = {
         edge,
+        pointerId: event.pointerId,
+        target: event.currentTarget ?? null,
         startX: event.clientX,
         startY: event.clientY,
         startW: this.controlPanelWidth,
         startH: this.controlPanelHeight
       };
-      document.addEventListener('mousemove', this._onControlPanelResizeMove);
-      document.addEventListener('mouseup', this._onControlPanelResizeEnd);
       document.body.classList.add('controls-panel-resizing');
     },
     onControlPanelResizeMove(event) {
-      if (!this.controlPanelResize) {
+      if (
+        !this.controlPanelResize
+        || (event.pointerId != null && this.controlPanelResize.pointerId !== event.pointerId)
+      ) {
         return;
       }
       const dx = event.clientX - this.controlPanelResize.startX;
@@ -3735,15 +3794,44 @@ export default {
         edge === 'w' ? 'ew-resize' : edge === 's' ? 'ns-resize' : 'nesw-resize';
       document.body.style.cursor = cursor;
     },
-    endControlPanelResize() {
+    endControlPanelResize(event) {
       if (!this.controlPanelResize) {
         return;
       }
+      if (event?.pointerId != null && this.controlPanelResize.pointerId !== event.pointerId) {
+        return;
+      }
+      const { target, pointerId } = this.controlPanelResize;
+      if (pointerId != null && target?.hasPointerCapture?.(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
       this.controlPanelResize = null;
-      document.removeEventListener('mousemove', this._onControlPanelResizeMove);
-      document.removeEventListener('mouseup', this._onControlPanelResizeEnd);
       document.body.classList.remove('controls-panel-resizing');
       document.body.style.cursor = '';
+      saveControlPanelSize(this.controlPanelWidth, this.controlPanelHeight);
+    },
+    onControlPanelResizeKeydown(edge, event) {
+      if (this.isSmallScreen) {
+        return;
+      }
+      const step = event.shiftKey ? 48 : 16;
+      let dw = 0;
+      let dh = 0;
+      if (edge.includes('w')) {
+        if (event.key === 'ArrowLeft') dw = step;
+        if (event.key === 'ArrowRight') dw = -step;
+      }
+      if (edge.includes('s')) {
+        if (event.key === 'ArrowDown') dh = step;
+        if (event.key === 'ArrowUp') dh = -step;
+      }
+      if (dw === 0 && dh === 0) {
+        return;
+      }
+      event.preventDefault();
+      const clamped = clampControlPanelSize(this.controlPanelWidth + dw, this.controlPanelHeight + dh);
+      this.controlPanelWidth = clamped.width;
+      this.controlPanelHeight = clamped.height;
       saveControlPanelSize(this.controlPanelWidth, this.controlPanelHeight);
     }
   },
@@ -3757,8 +3845,6 @@ export default {
     this.isSafari = this.detectSafari();
     this.updateScreenState();
     this.updateVisualViewportOffset();
-    this._onControlPanelResizeMove = (e) => this.onControlPanelResizeMove(e);
-    this._onControlPanelResizeEnd = () => this.endControlPanelResize();
     this.resize_listener = () => {
       this.updateScreenState();
       this.updateVisualViewportOffset();
@@ -3797,6 +3883,9 @@ export default {
         this.onAmpKeyboardBlur();
         this.onMicroduckKeyboardBlur();
         this.onParkourKeyboardBlur();
+        this.stopTrackingPoll();
+      } else if (this.state === 1 && !this.isExternalDemoPolicy && !this.trackingTimer) {
+        this.startTrackingPoll();
       }
     };
     document.addEventListener('keydown', this.keydown_listener);
@@ -3816,6 +3905,7 @@ export default {
   },
   beforeUnmount() {
     this.endControlPanelResize();
+    clearTimeout(this._diagnosticCopyTimer);
     this.stopTrackingPoll();
     this.detachMicroduckSimulationHooks();
     if (this.demo) {
@@ -3990,10 +4080,6 @@ export default {
   right: 16px;
   z-index: var(--z-panel);
   border-radius: var(--radius);
-}
-
-.controls:focus {
-  outline: none;
 }
 
 .controls:focus-visible {
@@ -4317,6 +4403,18 @@ export default {
   animation: none !important;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 @media (max-width: 640px), (max-height: 760px) {
   .global-alerts {
     top: calc(var(--header-h, 56px) + 12px);
@@ -4328,6 +4426,7 @@ export default {
 
 <style>
 body.controls-panel-resizing {
+  -webkit-user-select: none;
   user-select: none;
 }
 </style>

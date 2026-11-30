@@ -287,10 +287,14 @@ export default {
       const width = Math.max(1, host.clientWidth);
       const height = Math.max(1, host.clientHeight);
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      const targetWidth = Math.round(width * dpr);
+      const targetHeight = Math.round(height * dpr);
+      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+      }
 
       const ctx = canvas.getContext('2d');
       if (!ctx) {
@@ -396,6 +400,7 @@ export default {
 
 <style scoped>
 .scope-shell {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -458,8 +463,9 @@ export default {
   text-align: center;
 }
 
-.scope-window-input:focus {
-  outline: none;
+.scope-window-input:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
   border-color: rgba(var(--v-theme-primary), 0.65);
 }
 
@@ -584,6 +590,9 @@ export default {
 .scope-legend-remove {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-inline-size: 24px;
+  min-block-size: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -591,6 +600,13 @@ export default {
   opacity: 0.45;
   flex-shrink: 0;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .scope-legend-remove {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 }
 
 .scope-legend-remove:hover,
@@ -618,7 +634,7 @@ export default {
   font-size: 0.6rem;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 520px) {
   .scope-main {
     flex-direction: column;
   }

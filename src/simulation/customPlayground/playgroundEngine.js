@@ -164,6 +164,28 @@ export class CustomPlaygroundEngine {
     this.currentVisualSettings = getSimulationThemeSettings('dark');
     this.renderScale = Math.min(window.devicePixelRatio || 1, 1.5);
     this.reflectionQuality = 2;
+    this._isDocumentHidden = typeof document !== 'undefined' && Boolean(document.hidden);
+    this._visibilityResumeResolve = null;
+    if (typeof document !== 'undefined') {
+      this._onVisibilityChangeBound = () => {
+        const hidden = Boolean(document.hidden);
+        this._isDocumentHidden = hidden;
+        if (hidden) {
+          this.simStepHz = 0;
+          this.policyHz = 0;
+          this._stepFrameCount = 0;
+        } else {
+          this._stepLastTime = performance.now();
+          this._lastRenderTime = 0;
+          if (this._visibilityResumeResolve) {
+            const resolve = this._visibilityResumeResolve;
+            this._visibilityResumeResolve = null;
+            resolve();
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', this._onVisibilityChangeBound);
+    }
 
     this._setupThree();
     this._loopPromise = this._mainLoop();
@@ -683,7 +705,7 @@ export class CustomPlaygroundEngine {
           }
         }
       }
-      throw new Error(`MuJoCo failed to compile scene XML: ${msg}`);
+      throw new Error(`MuJoCo failed to compile scene XML: ${msg}`, { cause: err });
     }
 
     const data = new this.mujoco.MjData(model);
@@ -1411,6 +1433,17 @@ export class CustomPlaygroundEngine {
 
   async _mainLoop() {
     while (this.alive) {
+      if (this._isDocumentHidden) {
+        this.simStepHz = 0;
+        this.policyHz = 0;
+        this._stepFrameCount = 0;
+        const { promise, resolve } = Promise.withResolvers();
+        this._visibilityResumeResolve = resolve;
+        await promise;
+        this._visibilityResumeResolve = null;
+        this._stepLastTime = performance.now();
+        continue;
+      }
       const start = performance.now();
       if (!this.paused && this.running && this.model && this.data && this.policyRunner) {
         try {
@@ -1500,7 +1533,7 @@ export class CustomPlaygroundEngine {
   }
 
   render() {
-    if (!this.renderer || !this.scene || !this.camera) return;
+    if (this._isDocumentHidden || !this.renderer || !this.scene || !this.camera) return;
     const now = performance.now();
     if (now - this._lastRenderTime < 28) return;
     this._lastRenderTime = now;
@@ -1537,6 +1570,15 @@ export class CustomPlaygroundEngine {
     this.alive = false;
     this.paused = true;
     this.running = false;
+    if (this._visibilityResumeResolve) {
+      const resolve = this._visibilityResumeResolve;
+      this._visibilityResumeResolve = null;
+      resolve();
+    }
+    if (this._onVisibilityChangeBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChangeBound);
+      this._onVisibilityChangeBound = null;
+    }
 
     while (this.policyRunner?.isInferencing) {
       await new Promise((r) => setTimeout(r, 10));

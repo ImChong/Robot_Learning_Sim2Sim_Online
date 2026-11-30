@@ -88,7 +88,7 @@ export async function savePlaygroundFilesCache(items) {
       if (item.category === 'policy') return 2;
       return 3;
     };
-    const sorted = items.slice().sort((a, b) => priorityScore(a) - priorityScore(b));
+    const sorted = items.toSorted((a, b) => priorityScore(a) - priorityScore(b));
 
     for (const item of sorted) {
       const size = item.bytes?.byteLength ?? 0;

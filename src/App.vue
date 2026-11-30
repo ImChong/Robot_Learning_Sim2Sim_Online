@@ -117,6 +117,7 @@ import {
   applyDocumentTheme,
   getStoredThemeMode,
   resolveThemeMode,
+  saveStoredThemeMode,
   themeStorageKey,
 } from '@/utils/themePreference'
 
@@ -153,7 +154,7 @@ const initialTheme = resolveThemeMode(themeMode.value)
 if (theme.global.name.value !== initialTheme) {
   theme.change(initialTheme)
 }
-applyDocumentTheme(initialTheme)
+applyDocumentTheme(initialTheme, themeMode.value)
 const languageStorageKey = 'rl-sim2sim-demo-language'
 const currentThemeName = computed(() => theme.global.name.value)
 const currentLanguage = ref('en')
@@ -205,12 +206,12 @@ function applyThemeMode() {
   if (theme.global.name.value !== next) {
     theme.change(next)
   }
-  applyDocumentTheme(next)
+  applyDocumentTheme(next, themeMode.value)
 }
 
 function setThemeMode(mode) {
   themeMode.value = mode
-  localStorage.setItem(themeStorageKey, mode)
+  saveStoredThemeMode(mode)
   applyThemeMode()
 }
 
@@ -228,32 +229,66 @@ function focusControlsPanel() {
   )?.focus())
 }
 
-function setLanguage(language) {
+function readStoredLanguage() {
+  try {
+    return localStorage.getItem(languageStorageKey) || 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+function setLanguage(language, { persist = true } = {}) {
   currentLanguage.value = language === 'zh' ? 'zh' : 'en'
   document.documentElement.setAttribute('lang', currentLanguage.value === 'zh' ? 'zh-CN' : 'en')
-  localStorage.setItem(languageStorageKey, currentLanguage.value)
+  if (persist) {
+    try {
+      localStorage.setItem(languageStorageKey, currentLanguage.value)
+    } catch {
+      /* localStorage may be unavailable or full */
+    }
+  }
 }
 
 function toggleLanguage() {
   setLanguage(currentLanguage.value === 'zh' ? 'en' : 'zh')
 }
 
+function onStorageSync(event) {
+  if (event.key === null) {
+    themeMode.value = getStoredThemeMode()
+    applyThemeMode()
+    setLanguage(readStoredLanguage(), { persist: false })
+    return
+  }
+  if (event.key === themeStorageKey) {
+    const syncedMode = getStoredThemeMode()
+    if (themeMode.value !== syncedMode) {
+      themeMode.value = syncedMode
+    }
+    applyThemeMode()
+  } else if (event.key === languageStorageKey) {
+    setLanguage(event.newValue || readStoredLanguage(), { persist: false })
+  }
+}
+
 onMounted(() => {
-  setLanguage(localStorage.getItem(languageStorageKey) || 'en')
+  setLanguage(readStoredLanguage(), { persist: false })
   if (typeof window.matchMedia === 'function') {
     colorSchemeQuery = window.matchMedia('(prefers-color-scheme: light)')
     colorSchemeQuery.addEventListener?.('change', onSystemColorSchemeChange)
   }
+  window.addEventListener('storage', onStorageSync)
 })
 
 onBeforeUnmount(() => {
   colorSchemeQuery?.removeEventListener?.('change', onSystemColorSchemeChange)
+  window.removeEventListener('storage', onStorageSync)
 })
 
 watch(
   () => theme.global.name.value,
   value => {
-    applyDocumentTheme(value)
+    applyDocumentTheme(value, themeMode.value)
   }
 )
 </script>
@@ -273,7 +308,7 @@ watch(
   --text: #eceae5;
   --text-muted: #9b9b9b;
   --accent: #7aa7ee;
-  --accent-hover: color-mix(in srgb, var(--accent) 80%, #ffffff);
+  --accent-hover: color-mix(in oklab, var(--accent) 80%, #ffffff);
   --header-bg: #181818;
   --header-border: #272727;
   --brand-gradient: linear-gradient(90deg, #ffffff, #9b9b9b);
@@ -319,7 +354,7 @@ watch(
   --text: #2f2d29;
   --text-muted: #6f6b64;
   --accent: #2d74da;
-  --accent-hover: #1a5bb8;
+  --accent-hover: color-mix(in oklab, var(--accent) 82%, #000000);
   --header-bg: #fbfbfa;
   --header-border: #e7e5e0;
   --brand-gradient: linear-gradient(90deg, #000000, #666666);
@@ -344,11 +379,19 @@ body {
    也会在窗口右侧常驻一条空滚动条；改为 auto，只在内容真的超出视口时才出现。 */
 html {
   overflow-y: auto;
+  accent-color: var(--accent);
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 32%, transparent);
+  color: var(--text);
 }
 
 body {
   background: var(--bg);
   color: var(--text);
+  font-size-adjust: from-font;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color var(--transition), color var(--transition);
@@ -435,19 +478,19 @@ button:focus-visible,
   position: sticky;
   top: 0;
   z-index: var(--z-header);
-  height: var(--header-h);
+  min-block-size: var(--header-h);
   background: var(--header-bg);
   border-bottom: 1px solid var(--header-border);
   transition: background-color var(--transition), border-color var(--transition);
 }
 
 .header-inner {
-  height: 100%;
-  padding: 0 16px;
+  min-block-size: var(--header-h);
+  padding: 4px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 8px 24px;
   width: 100%;
 }
 
@@ -634,20 +677,49 @@ button:focus-visible,
   }
 }
 
+@media (pointer: coarse) {
+  .header-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+  html {
+    scroll-behavior: auto;
+  }
+
+  .skip-link,
+  .site-header,
+  .v-btn,
+  .v-chip,
+  .header-action,
+  body {
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 
   .v-btn:active,
   .v-chip--link:active,
   .header-action:active {
     transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .site-header {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .brand-name {
+    background: none;
+    -webkit-text-fill-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .skip-link:focus-visible,
+  :is(a, button, summary, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }
 </style>

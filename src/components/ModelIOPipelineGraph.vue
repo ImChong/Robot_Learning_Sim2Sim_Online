@@ -1,6 +1,16 @@
 <template>
   <div class="pipeline-shell" :class="{ 'pipeline-shell-mobile': isMobile }">
-    <nav v-if="stages.length" class="pipeline-stages" :aria-label="text.stagesAria">
+    <nav
+      v-if="stages.length"
+      ref="stagesNav"
+      class="pipeline-stages"
+      :class="{
+        'more-start': stagesCanScrollStart,
+        'more-end': stagesCanScrollEnd
+      }"
+      :aria-label="text.stagesAria"
+    >
+      <span ref="stagesStartSentinel" class="pipeline-stages-sentinel" aria-hidden="true" />
       <template v-for="(lane, idx) in stages" :key="`stage-${lane.id}`">
         <button
           type="button"
@@ -25,6 +35,7 @@
           aria-hidden="true"
         />
       </template>
+      <span ref="stagesEndSentinel" class="pipeline-stages-sentinel" aria-hidden="true" />
     </nav>
     <p class="pipeline-caption text-caption">
       <template v-if="captionStage">
@@ -53,7 +64,7 @@
           class="pipeline-lane-header"
           :class="{ 'pipeline-lane-header-active': focusedLaneId === lane.id }"
           :style="{
-            left: `${lane.x * scale + panX}px`,
+            transform: `translateX(${lane.x * scale + panX}px)`,
             width: `${lane.width * scale}px`
           }"
         >
@@ -149,10 +160,17 @@
               height: `${node.height}px`,
               transform: `translate(${node.x}px, ${node.y}px)`
             }"
+            :role="isNodeClickable(node) ? 'button' : undefined"
+            :tabindex="isNodeClickable(node) ? 0 : undefined"
+            :aria-label="isNodeClickable(node) ? nodeAriaLabel(node) : undefined"
             :title="nodeClickHint(node)"
             @mouseenter="onNodeHover(node)"
             @mouseleave="onNodeLeave(node)"
+            @focus="onNodeHover(node)"
+            @blur="onNodeLeave(node)"
             @click.stop="onNodeClick(node)"
+            @keydown="onNodeKeydown(node, $event)"
+            @keyup.space="onNodeSpaceKeyup(node, $event)"
           >
             <div class="pipeline-node-body">
               <span
@@ -166,6 +184,7 @@
                     :icon="nodeHintIcon(node)"
                     size="12"
                     class="pipeline-node-scope-hint"
+                    aria-hidden="true"
                   />
                   <div class="pipeline-node-title" :title="node.title">{{ node.title }}</div>
                   <MathText
@@ -438,6 +457,9 @@ export default {
     hoveredLaneId: null,
     hoveredNodeId: null,
     animating: false,
+    stagesCanScrollStart: false,
+    stagesCanScrollEnd: false,
+    stagesObserver: null,
     ZOOM_STEP
   }),
   computed: {
@@ -548,6 +570,9 @@ export default {
     isMobile() {
       this.viewMode = this.focusedLaneId ? 'lane' : 'fit';
       this.scheduleViewportFit();
+    },
+    stages() {
+      this.$nextTick(() => this.setupStagesScrollObserver());
     }
   },
   mounted() {
@@ -559,16 +584,51 @@ export default {
     }
     this.setupViewportHandlers();
     this.scheduleViewportFit();
+    this.setupStagesScrollObserver();
   },
   beforeUnmount() {
     this.teardownViewportHandlers();
     this.resizeObserver?.disconnect();
+    this.stagesObserver?.disconnect();
     if (this._fitRaf) {
       cancelAnimationFrame(this._fitRaf);
     }
     clearTimeout(this._animationTimer);
   },
   methods: {
+    setupStagesScrollObserver() {
+      this.stagesObserver?.disconnect();
+      this.stagesObserver = null;
+      this.stagesCanScrollStart = false;
+      this.stagesCanScrollEnd = false;
+      if (
+        typeof CSS !== 'undefined'
+        && typeof CSS.supports === 'function'
+        && CSS.supports('animation-timeline', 'scroll()')
+      ) {
+        return;
+      }
+      const nav = this.$refs.stagesNav;
+      const startSentinel = this.$refs.stagesStartSentinel;
+      const endSentinel = this.$refs.stagesEndSentinel;
+      if (!nav || !startSentinel || !endSentinel || typeof IntersectionObserver !== 'function') {
+        return;
+      }
+      this.stagesObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.target === startSentinel) {
+              this.stagesCanScrollStart = !entry.isIntersecting;
+            } else if (entry.target === endSentinel) {
+              this.stagesCanScrollEnd = !entry.isIntersecting;
+            }
+          }
+        },
+        { root: nav, threshold: 0.99 }
+      );
+      this.stagesObserver.observe(startSentinel);
+      this.stagesObserver.observe(endSentinel);
+    },
     shouldIgnorePanStart(target) {
       return Boolean(target?.closest?.('.pipeline-node, .pipeline-overlay'));
     },
@@ -918,6 +978,28 @@ export default {
     isNodeClickable(node) {
       return this.nodeClickAction(node) !== null;
     },
+    nodeAriaLabel(node) {
+      const hint = this.nodeClickHint(node);
+      return hint ? `${node.title}: ${hint}` : node.title;
+    },
+    onNodeKeydown(node, event) {
+      if (!this.isNodeClickable(node)) {
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        this.onNodeClick(node);
+      } else if (event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault();
+      }
+    },
+    onNodeSpaceKeyup(node, event) {
+      if (!this.isNodeClickable(node)) {
+        return;
+      }
+      event.preventDefault();
+      this.onNodeClick(node);
+    },
     nodeHintIcon(node) {
       return pipelineNodeHintIcon(this.nodeClickAction(node));
     },
@@ -1005,7 +1087,40 @@ export default {
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  scroll-padding-inline: 24px;
   padding: 1px 2px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--pipeline-stage-fade-start, 0px),
+    #000 calc(100% - var(--pipeline-stage-fade-end, 0px)),
+    transparent
+  );
+}
+
+.pipeline-stages-sentinel {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.pipeline-stages.more-start {
+  --pipeline-stage-fade-start: 28px;
+}
+
+.pipeline-stages.more-end {
+  --pipeline-stage-fade-end: 28px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .pipeline-stages {
+    animation:
+      pipeline-stages-reveal-start linear both,
+      pipeline-stages-reveal-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0px 28px, calc(100% - 28px) 100%;
+  }
 }
 
 .pipeline-stages::-webkit-scrollbar {
@@ -1029,11 +1144,16 @@ export default {
   transition: background-color var(--transition), border-color var(--transition), color var(--transition);
 }
 
-.pipeline-stage:hover,
+.pipeline-stage:hover {
+  border-color: rgba(var(--v-theme-primary), 0.6);
+  color: rgb(var(--v-theme-on-surface));
+}
+
 .pipeline-stage:focus-visible {
   border-color: rgba(var(--v-theme-primary), 0.6);
   color: rgb(var(--v-theme-on-surface));
-  outline: none;
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 
 .pipeline-stage-active {
@@ -1125,6 +1245,7 @@ export default {
 .pipeline-lane-header {
   position: absolute;
   top: 0;
+  left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1202,7 +1323,14 @@ export default {
 }
 
 .pipeline-viewport-animate .pipeline-lane-header {
-  transition: left 0.26s var(--ease), width 0.26s var(--ease);
+  transition: transform 0.26s var(--ease), width 0.26s var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-viewport-animate .pipeline-transform,
+  .pipeline-viewport-animate .pipeline-lane-header {
+    transition: none;
+  }
 }
 
 .pipeline-canvas {
@@ -1332,6 +1460,12 @@ export default {
 
 .pipeline-node-clickable {
   cursor: pointer;
+}
+
+.pipeline-node-clickable:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 
 .pipeline-node-card-clickable {
@@ -1513,10 +1647,14 @@ export default {
   transition: border-color var(--transition);
 }
 
-.pipeline-view-btn:hover,
+.pipeline-view-btn:hover {
+  border-color: rgba(var(--v-theme-primary), 0.7);
+}
+
 .pipeline-view-btn:focus-visible {
   border-color: rgba(var(--v-theme-primary), 0.7);
-  outline: none;
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 
 .pipeline-node-line {
@@ -1575,4 +1713,51 @@ export default {
   box-shadow: 0 0 6px rgba(var(--v-theme-primary), 0.5);
 }
 
+@media (pointer: coarse) {
+  .pipeline-stage {
+    min-block-size: 44px;
+  }
+
+  .pipeline-view-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .pipeline-shell-mobile .pipeline-legend {
+    max-width: calc(100% - 168px);
+  }
+}
+
+</style>
+
+<style>
+@property --pipeline-stage-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --pipeline-stage-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes pipeline-stages-reveal-start {
+  from {
+    --pipeline-stage-fade-start: 0px;
+  }
+  to {
+    --pipeline-stage-fade-start: 28px;
+  }
+}
+
+@keyframes pipeline-stages-reveal-end {
+  from {
+    --pipeline-stage-fade-end: 28px;
+  }
+  to {
+    --pipeline-stage-fade-end: 0px;
+  }
+}
 </style>

@@ -5,6 +5,7 @@ import Vuetify, { transformAssetUrls } from 'vite-plugin-vuetify'
 import Fonts from 'unplugin-fonts/vite'
 import MujocoWasm from './scripts/vite-plugin-mujoco-wasm.mjs'
 import SceneMeshGzip from './scripts/vite-plugin-scene-mesh-gzip.mjs'
+import ServiceWorkerPlugin from './scripts/vite-plugin-service-worker.mjs'
 
 // Utilities
 import { defineConfig } from 'vite'
@@ -49,6 +50,7 @@ export default defineConfig({
     }),
     MujocoWasm(),
     SceneMeshGzip(),
+    ServiceWorkerPlugin(),
   ],
   optimizeDeps: {
     exclude: ['vuetify', 'onnxruntime-web', 'onnxruntime-web/wasm'],

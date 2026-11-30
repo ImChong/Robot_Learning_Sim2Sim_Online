@@ -7,8 +7,23 @@ export function getStoredThemeMode() {
   if (typeof localStorage === 'undefined') {
     return 'dark'
   }
-  const saved = localStorage.getItem(themeStorageKey)
-  return themeModes.includes(saved) ? saved : 'dark'
+  try {
+    const saved = localStorage.getItem(themeStorageKey)
+    return themeModes.includes(saved) ? saved : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+export function saveStoredThemeMode(mode) {
+  if (typeof localStorage === 'undefined') {
+    return
+  }
+  try {
+    localStorage.setItem(themeStorageKey, mode)
+  } catch {
+    /* localStorage may be unavailable or full */
+  }
 }
 
 export function prefersLightColorScheme() {
@@ -29,10 +44,19 @@ export function getStoredTheme() {
   return resolveThemeMode(getStoredThemeMode())
 }
 
-export function applyDocumentTheme(name) {
+export function applyDocumentTheme(name, mode) {
   if (typeof document === 'undefined') {
     return
   }
   const dark = name === 'dark'
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+  const resolved = dark ? 'dark' : 'light'
+  document.documentElement.setAttribute('data-theme', resolved)
+  const schemeMeta = document.querySelector?.('meta[name="color-scheme"]')
+  if (schemeMeta) {
+    schemeMeta.setAttribute('content', mode === 'system' ? 'dark light' : resolved)
+  }
+  const themeColorMeta = document.querySelector?.('meta[name="theme-color"]')
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', dark ? '#181818' : '#fbfbfa')
+  }
 }

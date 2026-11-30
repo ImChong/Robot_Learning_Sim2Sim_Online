@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyDocumentTheme,
   getStoredTheme,
   getStoredThemeMode,
   resolveThemeMode,
+  saveStoredThemeMode,
   themeStorageKey
 } from '../src/utils/themePreference.js';
 
@@ -64,5 +66,47 @@ test('system mode follows prefers-color-scheme', () => {
   });
   withGlobals({ window: fakeWindow(false) }, () => {
     assert.equal(resolveThemeMode('system'), 'dark');
+  });
+});
+
+test('getStoredThemeMode and saveStoredThemeMode ignore localStorage errors', () => {
+  const throwingStorage = {
+    getItem() {
+      throw new DOMException('SecurityError');
+    },
+    setItem() {
+      throw new DOMException('QuotaExceededError');
+    }
+  };
+  withGlobals({ localStorage: throwingStorage }, () => {
+    assert.equal(getStoredThemeMode(), 'dark');
+    assert.doesNotThrow(() => saveStoredThemeMode('light'));
+  });
+});
+
+test('applyDocumentTheme updates data-theme and meta color-scheme/theme-color', () => {
+  const attrs = {};
+  const metaEls = {
+    'color-scheme': { content: 'dark light', setAttribute(k, v) { if (k === 'content') this.content = v; } },
+    'theme-color': { content: '#181818', setAttribute(k, v) { if (k === 'content') this.content = v; } }
+  };
+  const fakeDoc = {
+    documentElement: { setAttribute(k, v) { attrs[k] = v; } },
+    querySelector(selector) {
+      if (selector === 'meta[name="color-scheme"]') return metaEls['color-scheme'];
+      if (selector === 'meta[name="theme-color"]') return metaEls['theme-color'];
+      return null;
+    }
+  };
+  withGlobals({ document: fakeDoc }, () => {
+    applyDocumentTheme('light', 'system');
+    assert.equal(attrs['data-theme'], 'light');
+    assert.equal(metaEls['color-scheme'].content, 'dark light');
+    assert.equal(metaEls['theme-color'].content, '#fbfbfa');
+
+    applyDocumentTheme('dark', 'dark');
+    assert.equal(attrs['data-theme'], 'dark');
+    assert.equal(metaEls['color-scheme'].content, 'dark');
+    assert.equal(metaEls['theme-color'].content, '#181818');
   });
 });

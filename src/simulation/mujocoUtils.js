@@ -5,6 +5,7 @@ import { PolicyRunner } from './policyRunner.js';
 import { preloadOnnxModel, releaseCachedOnnxModels } from './onnxHelper.js';
 import { toFloatArray } from './utils/math.js';
 import { disposeObject3D } from './hostDemoLifecycle.js';
+import { createTaskYielder } from '../utils/yieldToMain.js';
 import {
   createWeightedProgressReporter,
   fetchTextCached,
@@ -167,9 +168,10 @@ const COMPRESSED_SCENE_ASSET_RE = /\.stl$/i;
 const useCompressedSceneAssets = import.meta.env?.PROD === true
   && typeof DecompressionStream === 'function';
 
-async function fetchCompressedSceneAsset(url, signal, onProgress) {
+async function fetchCompressedSceneAsset(url, signal, onProgress, priority) {
   try {
-    const response = await fetch(`${url}.gz`, { signal });
+    const fetchOptions = priority ? { signal, priority } : { signal };
+    const response = await fetch(`${url}.gz`, fetchOptions);
     if (!response.ok) {
       return null;
     }
@@ -185,14 +187,15 @@ async function fetchCompressedSceneAsset(url, signal, onProgress) {
   }
 }
 
-async function fetchSceneAssetBytes(rel, url, signal, onProgress) {
+async function fetchSceneAssetBytes(rel, url, signal, onProgress, priority) {
   if (useCompressedSceneAssets && COMPRESSED_SCENE_ASSET_RE.test(rel)) {
-    const bytes = await fetchCompressedSceneAsset(url, signal, onProgress);
+    const bytes = await fetchCompressedSceneAsset(url, signal, onProgress, priority);
     if (bytes) {
       return bytes;
     }
   }
-  const response = await fetch(url, { signal });
+  const fetchOptions = priority ? { signal, priority } : { signal };
+  const response = await fetch(url, fetchOptions);
   if (!response.ok) {
     throw new Error(`Failed to load scene asset ${url}: ${response.status}`);
   }
@@ -291,14 +294,15 @@ export function preloadPolicyAssets(policyPath, onnxPath) {
     return;
   }
   // Errors resurface when reloadPolicy() requests the same files.
-  fetchTextCached(policyPath)
+  const lowPriority = { priority: 'low' };
+  fetchTextCached(policyPath, undefined, lowPriority)
     .then((text) => {
       const motionsPath = JSON.parse(text)?.tracking?.motions_path;
       if (!motionsPath) {
         return null;
       }
       const motionsUrl = new URL(motionsPath, window.location.href);
-      return fetchTextCached(motionsUrl.toString()).then((indexText) => {
+      return fetchTextCached(motionsUrl.toString(), undefined, lowPriority).then((indexText) => {
         const index = parseMotionIndex(JSON.parse(indexText));
         if (!index) {
           return;
@@ -306,7 +310,7 @@ export function preloadPolicyAssets(policyPath, onnxPath) {
         const baseUrl = motionIndexBaseUrl(index, motionsUrl);
         for (const entry of index.motions.map(normalizeMotionEntry)) {
           if (entry?.file && INITIAL_TRACKING_MOTION_NAMES.includes(entry.name)) {
-            fetchTextCached(new URL(entry.file, baseUrl).toString()).catch(() => {});
+            fetchTextCached(new URL(entry.file, baseUrl).toString(), undefined, lowPriority).catch(() => {});
           }
         }
       });
@@ -489,7 +493,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
 
   const mujocoRoot = new THREE.Group();
   mujocoRoot.name = 'MuJoCo Root';
-  parent.scene.add(mujocoRoot);
+  const maybeYield = createTaskYielder(50);
 
   const bodies = {};
   const meshes = {};
@@ -501,6 +505,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
   material.color = new THREE.Color(1, 1, 1);
 
   for (let g = 0; g < model.ngeom; g++) {
+    await maybeYield();
     if (!(model.geom_group[g] < 3)) { continue; }
 
     let b = model.geom_bodyid[g];
@@ -797,6 +802,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
     }
   }
 
+  parent.scene.add(mujocoRoot);
   parent.mujocoRoot = mujocoRoot;
   if (parent.lastSimState) {
     parent.lastSimState.bodies = [];
@@ -879,10 +885,15 @@ const pendingSceneAssets = new WeakMap();
 
 export async function downloadExampleScenesFolder(mujoco, onProgress, options = {}) {
   const prefixes = options.prefixes ?? null;
+  const priority = options.priority;
   const listUrl = './examples/scenes/files.json';
-  const allFiles = JSON.parse(await fetchTextCached(listUrl, (r) => {
-    onProgress?.(0.02 * r);
-  }));
+  const allFiles = JSON.parse(await fetchTextCached(
+    listUrl,
+    (r) => {
+      onProgress?.(0.02 * r);
+    },
+    priority ? { priority } : undefined
+  ));
 
   const scopedFiles = filterSceneFilesByPrefixes(allFiles, prefixes);
   const filesToDownload = scopedFiles.filter((rel) => !sceneAssetExistsInFs(mujoco, rel));
@@ -915,17 +926,17 @@ export async function downloadExampleScenesFolder(mujoco, onProgress, options = 
 
   const downloadToFs = async (rel, onFileProgress) => {
     const url = base + rel;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
-    try {
-      const buf = await fetchSceneAssetBytes(rel, url, controller.signal, onFileProgress);
-      if (rel.match(/\.(png|stl|skn)$/i)) {
-        writeToFs(rel, buf);
-      } else {
-        writeToFs(rel, new TextDecoder('utf-8').decode(buf));
-      }
-    } finally {
-      clearTimeout(timeoutId);
+    const buf = await fetchSceneAssetBytes(
+      rel,
+      url,
+      AbortSignal.timeout(30000),
+      onFileProgress,
+      priority
+    );
+    if (rel.match(/\.(png|stl|skn)$/i)) {
+      writeToFs(rel, buf);
+    } else {
+      writeToFs(rel, new TextDecoder('utf-8').decode(buf));
     }
   };
 
@@ -951,13 +962,16 @@ export async function downloadExampleScenesFolder(mujoco, onProgress, options = 
 }
 
 /** Download scene assets for the given path if they are not already in the MuJoCo MEMFS. */
-export async function ensureSceneAssetsForPath(mujoco, scenePath, onProgress) {
+export async function ensureSceneAssetsForPath(mujoco, scenePath, onProgress, options = {}) {
   const prefixes = sceneAssetPrefixesForPath(scenePath);
   if (prefixes.length === 0) {
     onProgress?.(1);
     return;
   }
-  await downloadExampleScenesFolder(mujoco, onProgress, { prefixes });
+  await downloadExampleScenesFolder(mujoco, onProgress, {
+    prefixes,
+    priority: options.priority
+  });
 }
 
 export function getPosition(buffer, index, target, swizzle = true) {

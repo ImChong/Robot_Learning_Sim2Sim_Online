@@ -28,7 +28,7 @@
           :data-test="`microduck-joystick-action-${item.value}`"
           @click.stop="$emit('action', item.value)"
         >
-          <v-icon :icon="item.icon" size="18" />
+          <v-icon :icon="item.icon" size="18" aria-hidden="true" />
         </button>
       </div>
       <div v-if="hasStateButtons" class="amp-mobile-controls__state-grid">
@@ -44,7 +44,7 @@
           :data-test="`microduck-joystick-state-${item.value}`"
           @click.stop="$emit('state', item.value)"
         >
-          <v-icon :icon="item.icon" size="20" />
+          <v-icon :icon="item.icon" size="20" aria-hidden="true" />
         </button>
       </div>
       <div
@@ -62,7 +62,7 @@
           :style="knobStyle"
         ></div>
       </div>
-      <div class="amp-mobile-controls__orbit-anchor" aria-hidden="true">
+      <div class="amp-mobile-controls__orbit-anchor">
         <button
           v-if="showKnockdown"
           type="button"
@@ -76,7 +76,7 @@
           @pointercancel.prevent="onKnockdownPointerUp"
           @click.stop="onKnockdownClick"
         >
-          <v-icon icon="ph-arrow-fat-down" size="22" />
+          <v-icon icon="ph-arrow-fat-down" size="22" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -89,7 +89,7 @@
           @pointercancel.prevent="onStrafeUp($event)"
           @pointerleave.prevent="onStrafeUp($event)"
         >
-          <v-icon icon="ph-arrow-arc-left" size="22" />
+          <v-icon icon="ph-arrow-arc-left" size="22" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -470,6 +470,11 @@ export default {
 .amp-mobile-controls__action-btn--active {
   background: var(--amp-mobile-glass-active);
   border-color: rgba(var(--v-theme-primary), 0.4);
+}
+
+.amp-mobile-controls__action-btn:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 
 /* Action buttons sit directly above the 2x2 state grid, clear of the strafe orbit. */

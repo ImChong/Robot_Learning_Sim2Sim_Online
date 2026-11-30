@@ -63,29 +63,30 @@ export async function gunzipBytes(bytes) {
 /**
  * @param {string} url
  * @param {(ratio: number) => void} [onProgress]
+ * @param {number} [timeoutMs]
+ * @param {{ priority?: 'high' | 'low' | 'auto' }} [options]
  * @returns {Promise<Uint8Array>}
  */
-export async function fetchUint8ArrayWithProgress(url, onProgress, timeoutMs = 30000) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch ${url}: ${response.status}`);
-    }
-    return await readResponseBodyWithProgress(response, onProgress);
-  } finally {
-    clearTimeout(timeoutId);
+export async function fetchUint8ArrayWithProgress(url, onProgress, timeoutMs = 30000, options = {}) {
+  const fetchOptions = { signal: AbortSignal.timeout(timeoutMs) };
+  if (options?.priority) {
+    fetchOptions.priority = options.priority;
   }
+  const response = await fetch(url, fetchOptions);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status}`);
+  }
+  return await readResponseBodyWithProgress(response, onProgress);
 }
 
 /**
  * @param {string} url
  * @param {(ratio: number) => void} [onProgress]
+ * @param {{ priority?: 'high' | 'low' | 'auto' }} [options]
  * @returns {Promise<string>}
  */
-export async function fetchTextWithProgress(url, onProgress) {
-  const bytes = await fetchUint8ArrayWithProgress(url, onProgress);
+export async function fetchTextWithProgress(url, onProgress, options = {}) {
+  const bytes = await fetchUint8ArrayWithProgress(url, onProgress, 30000, options);
   return new TextDecoder('utf-8').decode(bytes);
 }
 
@@ -96,15 +97,16 @@ const textCache = new Map();
  * files (policy / scene / motion index JSON) cost no round trip when switching policies again.
  * @param {string} url
  * @param {(ratio: number) => void} [onProgress]
+ * @param {{ priority?: 'high' | 'low' | 'auto' }} [options]
  * @returns {Promise<string>}
  */
-export function fetchTextCached(url, onProgress) {
+export function fetchTextCached(url, onProgress, options = {}) {
   let promise = textCache.get(url);
   if (promise) {
     promise.then(() => onProgress?.(1), () => {});
     return promise;
   }
-  promise = fetchTextWithProgress(url, onProgress);
+  promise = fetchTextWithProgress(url, onProgress, options);
   textCache.set(url, promise);
   promise.catch(() => textCache.delete(url));
   return promise;
