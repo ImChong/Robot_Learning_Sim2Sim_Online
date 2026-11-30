@@ -1,7 +1,7 @@
 <template>
   <v-app>
     <a class="skip-link" href="#controls-panel" @click="focusControlsPanel">{{ headerText.skipToControls }}</a>
-    <header class="site-header">
+    <header ref="siteHeaderRef" class="site-header">
       <div class="header-inner">
         <h1 class="site-title" aria-label="Robot Learning Sim2Sim Online | 人形机器人强化学习在线推理">
           <!-- 等轴测 2×2 棋盘地块，对应仿真场景里的地面 -->
@@ -30,26 +30,31 @@
               type="button"
               :class="['header-action header-mode-btn', { active: appMode === 'demo' }]"
               :aria-current="appMode === 'demo' ? 'page' : undefined"
+              :aria-label="headerText.modeDemos"
               data-test="nav-mode-demo"
               @click="setAppMode('demo')"
             >
-              {{ headerText.modeDemos }}
+              <span class="header-label-full">{{ headerText.modeDemos }}</span>
+              <span class="header-label-short">{{ headerText.modeDemosShort }}</span>
             </button>
             <button
               type="button"
               :class="['header-action header-mode-btn', { active: appMode === 'playground' }]"
               :aria-current="appMode === 'playground' ? 'page' : undefined"
+              :aria-label="headerText.modePlayground"
               data-test="nav-mode-playground"
               @click="setAppMode('playground')"
             >
               <i class="ph ph-sliders" aria-hidden="true"></i>
-              <span>{{ headerText.modePlayground }}</span>
+              <span class="header-label-full">{{ headerText.modePlayground }}</span>
+              <span class="header-label-short">{{ headerText.modePlaygroundShort }}</span>
             </button>
           </div>
           <a
             v-if="showExternalSourceLinks"
             href="https://github.com/ImChong/Robot_Learning_Sim2Sim_Online"
             class="header-action github-link"
+            aria-label="GitHub"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -63,7 +68,8 @@
             type="button"
             @click="toggleLanguage"
           >
-            {{ languageToggleText }}
+            <span class="header-label-full">{{ languageToggleText }}</span>
+            <span class="header-label-short">{{ languageToggleShortText }}</span>
           </button>
           <v-menu location="bottom end" offset="8">
             <template #activator="{ props: menuProps }">
@@ -127,7 +133,9 @@ const headerTranslations = {
     siteNav: 'Site',
     workspaceMode: 'Workspace mode',
     modeDemos: 'Built-in Demos',
+    modeDemosShort: 'Demos',
     modePlayground: 'Custom Playground',
+    modePlaygroundShort: 'Playground',
     theme: 'Theme',
     themeDark: 'Dark',
     themeLight: 'Light',
@@ -139,7 +147,9 @@ const headerTranslations = {
     siteNav: '站点',
     workspaceMode: '工作区模式',
     modeDemos: '内置演示',
+    modeDemosShort: '演示',
     modePlayground: '自定义 Playground',
+    modePlaygroundShort: '自定义',
     theme: '主题',
     themeDark: '深色',
     themeLight: '浅色',
@@ -195,11 +205,23 @@ const themeToggleLabel = computed(() => (
   headerText.value.themeToggle.replace('{mode}', currentThemeOption.value.title)
 ))
 const languageToggleText = computed(() => (currentLanguage.value === 'zh' ? 'English' : '中文'))
+const languageToggleShortText = computed(() => (currentLanguage.value === 'zh' ? 'EN' : '中文'))
 const languageToggleLabel = computed(() => (
   currentLanguage.value === 'zh' ? 'Switch control panel to English' : '将控制面板切换为中文'
 ))
 
+const siteHeaderRef = ref(null)
 let colorSchemeQuery = null
+let headerResizeObserver = null
+
+function syncHeaderHeight() {
+  const headerEl = siteHeaderRef.value
+  if (!headerEl || typeof document === 'undefined') return
+  const height = Math.ceil(headerEl.getBoundingClientRect().height)
+  if (height > 0) {
+    document.documentElement.style.setProperty('--header-h', `${height}px`)
+  }
+}
 
 function applyThemeMode() {
   const next = resolveThemeMode(themeMode.value)
@@ -278,11 +300,20 @@ onMounted(() => {
     colorSchemeQuery.addEventListener?.('change', onSystemColorSchemeChange)
   }
   window.addEventListener('storage', onStorageSync)
+  syncHeaderHeight()
+  if (typeof ResizeObserver !== 'undefined' && siteHeaderRef.value) {
+    headerResizeObserver = new ResizeObserver(syncHeaderHeight)
+    headerResizeObserver.observe(siteHeaderRef.value)
+  }
+  window.addEventListener('orientationchange', syncHeaderHeight)
 })
 
 onBeforeUnmount(() => {
   colorSchemeQuery?.removeEventListener?.('change', onSystemColorSchemeChange)
   window.removeEventListener('storage', onStorageSync)
+  headerResizeObserver?.disconnect()
+  headerResizeObserver = null
+  window.removeEventListener('orientationchange', syncHeaderHeight)
 })
 
 watch(
@@ -370,7 +401,6 @@ body,
 
 html,
 body {
-  overflow-x: clip;
   width: 100%;
   position: relative;
 }
@@ -391,14 +421,12 @@ html {
 body {
   background: var(--bg);
   color: var(--text);
-  font-size-adjust: from-font;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color var(--transition), color var(--transition);
 }
 
 .v-application {
-  overflow-x: clip;
   background: transparent !important;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -478,20 +506,27 @@ button:focus-visible,
   position: sticky;
   top: 0;
   z-index: var(--z-header);
-  min-block-size: var(--header-h);
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
   background: var(--header-bg);
   border-bottom: 1px solid var(--header-border);
   transition: background-color var(--transition), border-color var(--transition);
 }
 
 .header-inner {
-  min-block-size: var(--header-h);
-  padding: 4px 16px;
+  min-block-size: 56px;
+  padding: 4px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 24px;
+  gap: 8px 16px;
   width: 100%;
+  box-sizing: border-box;
+}
+
+.header-label-short {
+  display: none;
 }
 
 .site-title {
@@ -541,12 +576,17 @@ button:focus-visible,
 
 .header-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .header-action {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -562,6 +602,7 @@ button:focus-visible,
   line-height: 1.25rem;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   box-sizing: border-box;
   transition:
@@ -645,8 +686,17 @@ button:focus-visible,
 
 @media (max-width: 768px) {
   .header-inner {
-    gap: 8px;
-    padding: 0 12px;
+    min-block-size: 52px;
+    gap: 6px 8px;
+    padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+  }
+
+  .header-label-full {
+    display: none;
+  }
+
+  .header-label-short {
+    display: inline;
   }
 
   .site-title {
@@ -660,16 +710,26 @@ button:focus-visible,
   }
 
   .header-right {
-    gap: 4px;
+    gap: 6px;
   }
 
   .header-action {
+    height: 34px;
+    min-width: 34px;
     padding: 0 8px;
   }
 
   .header-mode-btn {
-    padding: 0 6px;
-    font-size: 0.75rem;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 0.78rem;
+    gap: 4px;
+  }
+
+  .github-link,
+  .theme-toggle {
+    width: 34px;
+    padding: 0;
   }
 
   .github-link-text {
@@ -677,10 +737,45 @@ button:focus-visible,
   }
 }
 
+@media (max-width: 640px) {
+  .site-title {
+    flex: 0 0 auto;
+  }
+
+  .brand-name {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
+  .header-right {
+    gap: 8px;
+  }
+
   .header-action {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .header-action::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+
+  .header-mode-btn {
     min-width: 44px;
-    min-height: 44px;
+    min-height: 32px;
+  }
+
+  .header-mode-btn::after {
+    inset: -6px 0;
+  }
+
+  .github-link,
+  .theme-toggle {
+    width: 36px;
+    height: 36px;
   }
 }
 

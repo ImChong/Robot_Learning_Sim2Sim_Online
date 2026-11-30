@@ -195,12 +195,22 @@ function onDialogClose() {
 <style scoped>
 .pg-guide-dialog {
   width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
   padding: 18px 20px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius, 12px);
   background: var(--surface-strong, #23262f);
   color: var(--text, #eceae5);
   box-shadow: var(--shadow-md, 0 18px 42px rgba(0, 0, 0, 0.45));
+}
+
+.pg-guide-dialog:modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  overscroll-behavior: contain;
 }
 
 @media (min-width: 960px) {
@@ -214,12 +224,10 @@ function onDialogClose() {
   }
 }
 
-.pg-guide-dialog:modal {
-  overscroll-behavior: contain;
-}
-
 .pg-guide-dialog::backdrop {
   background: rgba(8, 12, 20, 0.34);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
 }

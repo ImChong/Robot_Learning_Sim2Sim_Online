@@ -588,6 +588,7 @@ export default {
 }
 
 .scope-legend-remove {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -603,9 +604,14 @@ export default {
 }
 
 @media (pointer: coarse) {
-  .scope-legend-remove {
-    min-inline-size: 44px;
-    min-block-size: 44px;
+  .scope-legend {
+    gap: 8px;
+  }
+
+  .scope-legend-remove::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
   }
 }
 

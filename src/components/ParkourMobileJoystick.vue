@@ -230,7 +230,7 @@ export default {
   --parkour-orbit-radius: calc(var(--parkour-stick-size) / 2 + var(--parkour-btn-size) / 2 + 14px);
 
   position: fixed;
-  right: 16px;
+  right: max(16px, env(safe-area-inset-right, 0px));
   z-index: var(--z-dock);
   bottom: calc(16px + constant(safe-area-inset-bottom) + var(--vvp-offset-bottom, 0px));
   bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--vvp-offset-bottom, 0px));
@@ -248,7 +248,7 @@ export default {
   --parkour-stick-size: 108px;
   --parkour-btn-size: 40px;
   --parkour-orbit-radius: calc(var(--parkour-stick-size) / 2 + var(--parkour-btn-size) / 2 + 12px);
-  right: 12px;
+  right: max(12px, env(safe-area-inset-right, 0px));
   bottom: calc(
     12px + constant(safe-area-inset-bottom) + var(--vvp-offset-bottom, 0px) +
       var(--mobile-controls-panel-height, 140px) + 12px
