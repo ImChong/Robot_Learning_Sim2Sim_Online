@@ -26,12 +26,18 @@
 
 ![Berkeley Humanoid Lite Biped URDF 模型上传与解析预览](screenshots/custom-playground-berkeley-urdf.png)
 
-### 2. 通用 ONNX 检查器与可视化 Observation Builder
+### 2. 通用 ONNX 检查器与逐 Index 下拉筛选 / 堆叠配置
 
-自动解析 ONNX protobuf 图结构（输入/输出张量名、维度与 dtype）与网络层概览，提供可视化拖拽/上下移序的 Observation 积木块（`base_ang_vel`、`base_lin_vel`、`projected_gravity`、`base_quat`、`base_euler_rpy`、`velocity_command`、`command_13`、`joint_pos_rel`、`joint_pos_abs`、`joint_vel`、`last_action`、`phase_clock`、`constant`），支持按 Term 或全局帧配置历史长度（`oldest_first` / `newest_first`）、Scale / Offset / Clip，并做严格维度与关节名预检。
+- **按观测块编排（Obs Blocks）**：自动解析 ONNX protobuf 图结构（输入/输出张量名、维度与 dtype）与网络层概览，提供可视化拖拽/上下移序的 Observation 积木块（`base_ang_vel`、`base_lin_vel`、`projected_gravity`、`base_quat`、`base_euler_rpy`、`velocity_command`、`command_13`、`joint_pos_rel`、`joint_pos_abs`、`joint_vel`、`last_action`、`phase_clock`、`constant`），支持按 Term 或全局帧配置历史长度（`oldest_first` / `newest_first`）、Scale / Offset / Clip。
+- **ONNX 输入逐 Index 筛选与堆叠（Per-Index Filter & Stack）**：在 `Policies & I/O` 页可一键切换至 **逐 Index 筛选与堆叠** 模式（并可随时与观测块同步或按 ONNX 维度自动对齐）。每一个 ONNX 输入索引均提供基于 top-layer `popover="auto"` 的可搜索筛选下拉框（支持关键词模糊过滤机体运动学、控制指令、逐关节相对/绝对位置与速度、上一动作索引、相位 `sin/cos` 与常量值），同时支持配置**单 Index 局部堆叠帧数**以及全局 **Frame-major（整帧堆叠） / Channel-major（按通道堆叠）** 历史堆栈。
+
+![ONNX 输入逐 Index 筛选下拉与堆叠配置](screenshots/custom-playground-onnx-index-input.png)
+
+- **ONNX 输出逐 Index 关节筛选与动作堆叠（Action Stacking / Chunking）**：每个 ONNX 输出索引同样支持关键词搜索下拉框来筛选绑定任意 URDF/MJCF 关节或标记为 **Unused / Ignore（未绑定 / 忽略）**，支持增删输出索引并按 ONNX 输出维度自动对齐；支持配置 **Output Stack（输出堆叠步数）**、**Frame-major / Channel-major 布局**以及 **Use 1st step（滚动预测） / Use last step / Execute chunk step-by-step（按序逐步执行整段 Chunk）** 三种执行模式。
 
 > **v1 动作控制范围**：当前版本仅支持 **Target Joint Position + PD Control**（`q_target = q0 + clip(action) * actionScale + actionOffset`，力矩输出至 MuJoCo `<motor>`；对 MicroDuck 等自带位置执行器的 MJCF 可开启 `Use native MuJoCo position actuators`）。
 
+![ONNX 输出逐 Index 关节筛选下拉与堆叠配置](screenshots/custom-playground-onnx-index-output.png)
 ![Unitree G1 29-DoF Isaac Lab 480D ONNX I/O 与 Observation 编排](screenshots/custom-playground-policy-io.png)
 
 ### 3. 运行时实时 3D 场景编辑与物理同步
