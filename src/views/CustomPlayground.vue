@@ -2595,7 +2595,9 @@ defineExpose({
 
 /* Native <dialog> modal styling per modern-web-guidance */
 .pg-drawer-body :deep(.pg-dialog) {
-  max-width: min(440px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 20px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
@@ -2605,6 +2607,9 @@ defineExpose({
 }
 
 .pg-drawer-body :deep(.pg-dialog:modal) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   overscroll-behavior: contain;
 }
 
