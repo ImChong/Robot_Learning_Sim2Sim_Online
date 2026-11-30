@@ -923,17 +923,17 @@ export async function downloadExampleScenesFolder(mujoco, onProgress, options = 
 
   const downloadToFs = async (rel, onFileProgress) => {
     const url = base + rel;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
-    try {
-      const buf = await fetchSceneAssetBytes(rel, url, controller.signal, onFileProgress, priority);
-      if (rel.match(/\.(png|stl|skn)$/i)) {
-        writeToFs(rel, buf);
-      } else {
-        writeToFs(rel, new TextDecoder('utf-8').decode(buf));
-      }
-    } finally {
-      clearTimeout(timeoutId);
+    const buf = await fetchSceneAssetBytes(
+      rel,
+      url,
+      AbortSignal.timeout(30000),
+      onFileProgress,
+      priority
+    );
+    if (rel.match(/\.(png|stl|skn)$/i)) {
+      writeToFs(rel, buf);
+    } else {
+      writeToFs(rel, new TextDecoder('utf-8').decode(buf));
     }
   };
 

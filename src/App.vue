@@ -308,7 +308,7 @@ watch(
   --text: #eceae5;
   --text-muted: #9b9b9b;
   --accent: #7aa7ee;
-  --accent-hover: color-mix(in srgb, var(--accent) 80%, #ffffff);
+  --accent-hover: color-mix(in oklab, var(--accent) 80%, #ffffff);
   --header-bg: #181818;
   --header-border: #272727;
   --brand-gradient: linear-gradient(90deg, #ffffff, #9b9b9b);
@@ -354,7 +354,7 @@ watch(
   --text: #2f2d29;
   --text-muted: #6f6b64;
   --accent: #2d74da;
-  --accent-hover: #1a5bb8;
+  --accent-hover: color-mix(in oklab, var(--accent) 82%, #000000);
   --header-bg: #fbfbfa;
   --header-border: #e7e5e0;
   --brand-gradient: linear-gradient(90deg, #000000, #666666);
@@ -379,11 +379,19 @@ body {
    也会在窗口右侧常驻一条空滚动条；改为 auto，只在内容真的超出视口时才出现。 */
 html {
   overflow-y: auto;
+  accent-color: var(--accent);
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 32%, transparent);
+  color: var(--text);
 }
 
 body {
   background: var(--bg);
   color: var(--text);
+  font-size-adjust: from-font;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color var(--transition), color var(--transition);
@@ -669,14 +677,25 @@ button:focus-visible,
   }
 }
 
+@media (pointer: coarse) {
+  .header-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+  html {
+    scroll-behavior: auto;
+  }
+
+  .skip-link,
+  .site-header,
+  .v-btn,
+  .v-chip,
+  .header-action,
+  body {
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 
   .v-btn:active,

@@ -137,7 +137,7 @@
           </h4>
           <div
             class="stack-frames"
-            role="img"
+            role="group"
             :aria-label="stackAriaLabel"
           >
             <div
@@ -148,9 +148,11 @@
             >
               <span class="stack-frame-label">{{ frame.label }}</span>
               <div class="stack-strip">
-                <span
+                <component
+                  :is="isBlockProbeable(block) ? 'button' : 'span'"
                   v-for="(block, idx) in layout.blocks"
                   :key="block.id"
+                  :type="isBlockProbeable(block) ? 'button' : undefined"
                   class="stack-seg"
                   :class="[
                     idx % 2 === 0 ? 'stack-seg-a' : 'stack-seg-b',
@@ -162,12 +164,13 @@
                     }
                   ]"
                   :style="{ flexGrow: block.size || 0.001 }"
+                  :aria-label="isBlockProbeable(block) ? `${frame.label} · ${blockFullName(block)} (${blockHint(block)})` : undefined"
                   @mouseenter="onHoverBlock(block, $event, frame)"
                   @mousemove="moveTooltip($event)"
                   @click="selectBlock(block)"
                 >
                   <span v-if="block.share > 0.16" class="stack-seg-label">{{ block.name }}</span>
-                </span>
+                </component>
                 <span
                   v-if="layout.unmappedSize > 0"
                   class="stack-seg stack-seg-gap"
@@ -374,6 +377,7 @@ export default {
 
 <style scoped>
 .stack-shell {
+  container-type: inline-size;
   --stack-surface: var(--viz-bg);
   --stack-panel: var(--viz-panel);
   --stack-mark: #4bacd6;
@@ -472,7 +476,7 @@ export default {
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -699,6 +703,14 @@ export default {
      with `auto` the inline label would widen its own segment. */
   flex-basis: 0;
   min-width: 2px;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  -webkit-appearance: none;
   border-radius: 2px;
   overflow: hidden;
   display: flex;
@@ -796,7 +808,7 @@ export default {
   color: var(--stack-probe);
 }
 
-@media (max-width: 640px) {
+@container (max-width: 460px) {
   .stack-cell-range {
     display: none;
   }

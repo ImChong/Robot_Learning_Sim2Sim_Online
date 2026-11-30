@@ -156,20 +156,43 @@
         <div
           class="model-io-resize-handle model-io-resize-e"
           role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          :aria-valuenow="panelWidth"
           :aria-label="t.resizeWidth"
-          @mousedown.prevent="startPanelResize('e', $event)"
+          @pointerdown="startPanelResize('e', $event)"
+          @pointermove="onPanelResizeMove"
+          @pointerup="endPanelResize"
+          @pointercancel="endPanelResize"
+          @lostpointercapture="endPanelResize"
+          @keydown="onPanelResizeKeydown('e', $event)"
         />
         <div
           class="model-io-resize-handle model-io-resize-n"
           role="separator"
+          tabindex="0"
+          aria-orientation="horizontal"
+          :aria-valuenow="panelHeight"
           :aria-label="t.resizeHeight"
-          @mousedown.prevent="startPanelResize('n', $event)"
+          @pointerdown="startPanelResize('n', $event)"
+          @pointermove="onPanelResizeMove"
+          @pointerup="endPanelResize"
+          @pointercancel="endPanelResize"
+          @lostpointercapture="endPanelResize"
+          @keydown="onPanelResizeKeydown('n', $event)"
         />
         <div
           class="model-io-resize-handle model-io-resize-ne"
           role="separator"
+          tabindex="0"
+          :aria-valuenow="panelWidth"
           :aria-label="t.resizeBoth"
-          @mousedown.prevent="startPanelResize('ne', $event)"
+          @pointerdown="startPanelResize('ne', $event)"
+          @pointermove="onPanelResizeMove"
+          @pointerup="endPanelResize"
+          @pointercancel="endPanelResize"
+          @lostpointercapture="endPanelResize"
+          @keydown="onPanelResizeKeydown('ne', $event)"
         />
       </template>
     </v-card>
@@ -512,8 +535,6 @@ export default {
     };
     document.addEventListener('visibilitychange', this._onVisibilityChange);
     this.syncPollState();
-    this._onPanelResizeMove = (e) => this.onPanelResizeMove(e);
-    this._onPanelResizeEnd = () => this.endPanelResize();
     window.addEventListener('resize', this.onWindowResize);
   },
   beforeUnmount() {
@@ -539,19 +560,24 @@ export default {
       if (this.isSmallScreen) {
         return;
       }
+      if (event.pointerType === 'mouse' && event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.currentTarget?.setPointerCapture?.(event.pointerId);
       this.panelResize = {
         edge,
+        pointerId: event.pointerId,
+        target: event.currentTarget ?? null,
         startX: event.clientX,
         startY: event.clientY,
         startW: this.panelWidth,
         startH: this.panelHeight
       };
-      document.addEventListener('mousemove', this._onPanelResizeMove);
-      document.addEventListener('mouseup', this._onPanelResizeEnd);
       document.body.classList.add('model-io-panel-resizing');
     },
     onPanelResizeMove(event) {
-      if (!this.panelResize) {
+      if (!this.panelResize || (event.pointerId != null && this.panelResize.pointerId !== event.pointerId)) {
         return;
       }
       const dx = event.clientX - this.panelResize.startX;
@@ -572,15 +598,44 @@ export default {
         edge === 'e' ? 'ew-resize' : edge === 'n' ? 'ns-resize' : 'nesw-resize';
       document.body.style.cursor = cursor;
     },
-    endPanelResize() {
+    endPanelResize(event) {
       if (!this.panelResize) {
         return;
       }
+      if (event?.pointerId != null && this.panelResize.pointerId !== event.pointerId) {
+        return;
+      }
+      const { target, pointerId } = this.panelResize;
+      if (pointerId != null && target?.hasPointerCapture?.(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
       this.panelResize = null;
-      document.removeEventListener('mousemove', this._onPanelResizeMove);
-      document.removeEventListener('mouseup', this._onPanelResizeEnd);
       document.body.classList.remove('model-io-panel-resizing');
       document.body.style.cursor = '';
+      savePanelSize(this.panelWidth, this.panelHeight);
+    },
+    onPanelResizeKeydown(edge, event) {
+      if (this.isSmallScreen) {
+        return;
+      }
+      const step = event.shiftKey ? 48 : 16;
+      let dw = 0;
+      let dh = 0;
+      if (edge.includes('e')) {
+        if (event.key === 'ArrowRight') dw = step;
+        if (event.key === 'ArrowLeft') dw = -step;
+      }
+      if (edge.includes('n')) {
+        if (event.key === 'ArrowUp') dh = step;
+        if (event.key === 'ArrowDown') dh = -step;
+      }
+      if (dw === 0 && dh === 0) {
+        return;
+      }
+      event.preventDefault();
+      const clamped = clampPanelSize(this.panelWidth + dw, this.panelHeight + dh);
+      this.panelWidth = clamped.width;
+      this.panelHeight = clamped.height;
       savePanelSize(this.panelWidth, this.panelHeight);
     },
     syncPollState() {
@@ -947,6 +1002,7 @@ body.model-io-sheet-open {
 }
 
 body.model-io-panel-resizing {
+  -webkit-user-select: none;
   user-select: none;
 }
 </style>

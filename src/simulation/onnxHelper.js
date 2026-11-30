@@ -26,20 +26,13 @@ function warmUpOrtRuntime() {
  */
 async function loadOnnxModel(modelPath, onProgress, options = {}) {
   warmUpOrtRuntime();
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
-  let modelResponse;
-  try {
-    const fetchOptions = { signal: controller.signal };
-    if (options?.priority) {
-      fetchOptions.priority = options.priority;
-    }
-    modelResponse = await fetch(modelPath, fetchOptions);
-    if (!modelResponse.ok) {
-      throw new Error(`Failed to fetch ONNX model ${modelPath}: ${modelResponse.status}`);
-    }
-  } finally {
-    clearTimeout(timeoutId);
+  const fetchOptions = { signal: AbortSignal.timeout(30000) };
+  if (options?.priority) {
+    fetchOptions.priority = options.priority;
+  }
+  const modelResponse = await fetch(modelPath, fetchOptions);
+  if (!modelResponse.ok) {
+    throw new Error(`Failed to fetch ONNX model ${modelPath}: ${modelResponse.status}`);
   }
   const bytes = await readResponseBodyWithProgress(modelResponse, (r) => {
     onProgress?.(0.82 * r);

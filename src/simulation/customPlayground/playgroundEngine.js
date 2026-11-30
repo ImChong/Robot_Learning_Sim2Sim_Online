@@ -705,7 +705,7 @@ export class CustomPlaygroundEngine {
           }
         }
       }
-      throw new Error(`MuJoCo failed to compile scene XML: ${msg}`);
+      throw new Error(`MuJoCo failed to compile scene XML: ${msg}`, { cause: err });
     }
 
     const data = new this.mujoco.MjData(model);
@@ -1437,9 +1437,9 @@ export class CustomPlaygroundEngine {
         this.simStepHz = 0;
         this.policyHz = 0;
         this._stepFrameCount = 0;
-        await new Promise((r) => {
-          this._visibilityResumeResolve = r;
-        });
+        const { promise, resolve } = Promise.withResolvers();
+        this._visibilityResumeResolve = resolve;
+        await promise;
         this._visibilityResumeResolve = null;
         this._stepLastTime = performance.now();
         continue;

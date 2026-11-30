@@ -173,10 +173,9 @@ export function buildParkourDepthDiagnosticReport({
 
 /** Check whether the parkour iframe bundle includes the iOS depth readback patch. */
 export async function fetchParkourBundleIosPatchStatus(iframeSrc, fetchImpl = fetch) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  const signal = AbortSignal.timeout(10000);
   try {
-    const fetchWithTimeout = (url) => fetchImpl(url, { signal: controller.signal });
+    const fetchWithTimeout = (url) => fetchImpl(url, { signal });
     const base = new URL(iframeSrc, globalThis.location?.href ?? 'http://localhost/');
     const html = await fetchWithTimeout(base.href).then((response) => response.text());
     const scriptMatch = html.match(/assets\/index-[A-Za-z0-9_-]+\.js/);
@@ -197,8 +196,6 @@ export async function fetchParkourBundleIosPatchStatus(iframeSrc, fetchImpl = fe
       bundleUrl: null,
       error: error?.message ? String(error.message) : String(error)
     };
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 

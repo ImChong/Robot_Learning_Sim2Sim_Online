@@ -779,9 +779,9 @@ export class MuJoCoDemo {
       if (this._isDocumentHidden) {
         this.simStepHz = 0;
         this._stepFrameCount = 0;
-        await new Promise((resolve) => {
-          this._visibilityResumeResolve = resolve;
-        });
+        const { promise, resolve } = Promise.withResolvers();
+        this._visibilityResumeResolve = resolve;
+        await promise;
         this._visibilityResumeResolve = null;
         this._stepLastTime = performance.now();
         continue;

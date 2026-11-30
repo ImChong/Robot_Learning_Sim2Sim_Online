@@ -68,21 +68,15 @@ export async function gunzipBytes(bytes) {
  * @returns {Promise<Uint8Array>}
  */
 export async function fetchUint8ArrayWithProgress(url, onProgress, timeoutMs = 30000, options = {}) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const fetchOptions = { signal: controller.signal };
-    if (options?.priority) {
-      fetchOptions.priority = options.priority;
-    }
-    const response = await fetch(url, fetchOptions);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch ${url}: ${response.status}`);
-    }
-    return await readResponseBodyWithProgress(response, onProgress);
-  } finally {
-    clearTimeout(timeoutId);
+  const fetchOptions = { signal: AbortSignal.timeout(timeoutMs) };
+  if (options?.priority) {
+    fetchOptions.priority = options.priority;
   }
+  const response = await fetch(url, fetchOptions);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status}`);
+  }
+  return await readResponseBodyWithProgress(response, onProgress);
 }
 
 /**
