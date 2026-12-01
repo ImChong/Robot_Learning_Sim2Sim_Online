@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   MICRODUCK_UNLOCK_CODE,
   UNLOCK_STORAGE_KEY,
@@ -60,4 +62,11 @@ test('stored codes survive dirty values and unavailable storage', () => {
   assert.deepEqual(readStoredUnlockCodes(dirty), []);
   assert.deepEqual(readStoredUnlockCodes(undefined), []);
   assert.deepEqual(storeUnlockCodes(['Microduck', 'microduck'], undefined), ['microduck']);
+});
+
+test('Demo.vue exposes Microduck in the policy dropdown without requiring unlockCode', () => {
+  const demoSource = fs.readFileSync(path.resolve('src/views/Demo.vue'), 'utf8');
+  const microduckEntryMatch = demoSource.match(/value:\s*MICRODUCK_POLICY_VALUE[\s\S]*?\n\s*\}/);
+  assert.ok(microduckEntryMatch, 'Expected MICRODUCK_POLICY_VALUE entry in Demo.vue policies');
+  assert.doesNotMatch(microduckEntryMatch[0], /unlockCode\s*:/);
 });

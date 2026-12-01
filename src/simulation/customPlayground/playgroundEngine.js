@@ -87,6 +87,7 @@ export class CustomPlaygroundEngine {
     this.geomBodyId = null;
     this.obstacleBodyIds = new Set();
     this.robotBodyIds = new Set();
+    this.robotRootBodyName = null;
     this.robotFreeJointQposAdr = -1;
     this.robotFreeJointQvelAdr = -1;
 
@@ -486,6 +487,7 @@ export class CustomPlaygroundEngine {
       obstacles,
       sceneMeshPrefix: 'custom_scene'
     });
+    this.robotRootBodyName = robotAnalysis?.rootLinkName ?? null;
     writeMemfsFile(this.mujoco, SCENE_XML_PATH, xmlText);
 
     this._loadCompiledXml(SCENE_XML_PATH);
@@ -596,6 +598,7 @@ export class CustomPlaygroundEngine {
       obstacles,
       sceneMeshPrefix: 'custom_scene'
     });
+    this.robotRootBodyName = robotAnalysis?.rootLinkName ?? null;
     writeMemfsFile(this.mujoco, SCENE_XML_PATH, xmlText);
 
     this._loadCompiledXml(SCENE_XML_PATH);
@@ -729,18 +732,23 @@ export class CustomPlaygroundEngine {
     this.robotFreeJointQvelAdr = -1;
     const freeType = this.mujoco.mjtJoint.mjJNT_FREE.value;
     const ballType = this.mujoco.mjtJoint.mjJNT_BALL.value;
+    const freeCandidates = [];
+    const articulatedJointBodyIds = [];
+
     for (let j = 0; j < this.model.njnt; j++) {
       const name = decodeCString(namesArray, this.model.name_jntadr[j]);
       this.jointNamesMJC.push(name);
       if (name) this.jointIdByName.set(name, j);
       const jType = this.model.jnt_type[j];
-      if (
-        this.robotFreeJointQposAdr < 0
-        && jType === freeType
-        && !name.startsWith('pg_obs_fj_')
-      ) {
-        this.robotFreeJointQposAdr = this.model.jnt_qposadr[j];
-        this.robotFreeJointQvelAdr = this.model.jnt_dofadr[j];
+      if (jType === freeType && !name.startsWith('pg_obs_fj_')) {
+        const bodyId = this.model.jnt_bodyid[j];
+        const bodyName = decodeCString(namesArray, this.model.name_bodyadr[bodyId]);
+        freeCandidates.push({
+          bodyId,
+          bodyName,
+          qposAdr: this.model.jnt_qposadr[j],
+          dofAdr: this.model.jnt_dofadr[j]
+        });
       } else if (
         name
         && !name.startsWith('pg_obs_fj_')
@@ -750,27 +758,73 @@ export class CustomPlaygroundEngine {
         this.robotJointIndexByName.set(name, this.allRobotJointQposAdr.length);
         this.allRobotJointQposAdr.push(this.model.jnt_qposadr[j]);
         this.allRobotJointQvelAdr.push(this.model.jnt_dofadr[j]);
+        articulatedJointBodyIds.push(this.model.jnt_bodyid[j]);
       }
+    }
+
+    let chosenFree = null;
+    if (freeCandidates.length === 1) {
+      chosenFree = freeCandidates[0];
+    } else if (freeCandidates.length > 1) {
+      if (this.robotRootBodyName) {
+        chosenFree = freeCandidates.find((c) => c.bodyName === this.robotRootBodyName) ?? null;
+      }
+      if (!chosenFree) {
+        const candidateBodyIds = new Set(freeCandidates.map((c) => c.bodyId));
+        const subtreeCounts = new Map(freeCandidates.map((c) => [c.bodyId, 0]));
+        const parentIds = this.model.body_parentid;
+        for (const jointBodyId of articulatedJointBodyIds) {
+          let cur = jointBodyId;
+          while (cur > 0) {
+            if (candidateBodyIds.has(cur)) {
+              subtreeCounts.set(cur, (subtreeCounts.get(cur) ?? 0) + 1);
+              break;
+            }
+            const next = parentIds[cur];
+            if (next === cur) break;
+            cur = next;
+          }
+        }
+        let bestCount = -1;
+        for (const candidate of freeCandidates) {
+          const count = subtreeCounts.get(candidate.bodyId) ?? 0;
+          if (count > bestCount) {
+            bestCount = count;
+            chosenFree = candidate;
+          }
+        }
+      }
+    }
+
+    if (chosenFree) {
+      this.robotFreeJointQposAdr = chosenFree.qposAdr;
+      this.robotFreeJointQvelAdr = chosenFree.dofAdr;
     }
 
     this.obstacleBodyIds.clear();
     this.robotBodyIds.clear();
-    this.followBodyId = null;
+    this.followBodyId = chosenFree ? chosenFree.bodyId : null;
 
+    let heuristicFollowBodyId = null;
+    let matchedRootBodyId = null;
     for (let b = 1; b < this.model.nbody; b++) {
       const name = decodeCString(namesArray, this.model.name_bodyadr[b]);
       if (name.startsWith('pg_obs_')) {
         this.obstacleBodyIds.add(b);
       } else {
         this.robotBodyIds.add(b);
-        if (this.followBodyId === null || name === 'pelvis' || name === 'base' || name === 'trunk' || name === 'torso') {
-          if (name === 'pelvis' || name === 'base' || name === 'trunk' || name === 'torso') {
-            this.followBodyId = b;
-          } else if (this.followBodyId === null) {
-            this.followBodyId = b;
-          }
+        if (this.robotRootBodyName && name === this.robotRootBodyName && matchedRootBodyId === null) {
+          matchedRootBodyId = b;
+        }
+        if (name === 'pelvis' || name === 'base' || name === 'trunk' || name === 'torso' || name === 'trunk_base') {
+          heuristicFollowBodyId = b;
+        } else if (heuristicFollowBodyId === null) {
+          heuristicFollowBodyId = b;
         }
       }
+    }
+    if (this.followBodyId === null) {
+      this.followBodyId = matchedRootBodyId ?? heuristicFollowBodyId;
     }
   }
 

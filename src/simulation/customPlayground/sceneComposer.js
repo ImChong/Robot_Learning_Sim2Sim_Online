@@ -3,10 +3,11 @@ import {
   cloneElement,
   createElement,
   findChild,
+  findChildren,
   serializeXml,
   walkElements
 } from './xmlLite.js';
-import { compileUrdfToMjcfElement } from './urdfToMjcf.js';
+import { compileUrdfToMjcfElement, findPrimaryRobotBody } from './urdfToMjcf.js';
 import { OBSTACLE_PRESET_COLORS } from '../theme.js';
 
 export const OBSTACLE_KIND_LABELS = {
@@ -300,14 +301,19 @@ export function composePlaygroundSceneXml({
   }
 
   let doc;
+  let addedActuators = 0;
   if (robotAnalysis.format === 'urdf') {
     doc = compileUrdfToMjcfElement(robotAnalysis, robotOptions);
   } else {
     doc = cloneElement(robotAnalysis.resolvedDoc);
-    // Apply root position override if requested and valid
+    // Apply root position override only to the primary robot body (never auxiliary bodies like balls)
     if (Array.isArray(robotOptions.rootPos) && robotOptions.rootPos.length >= 3) {
       const worldbody = findChild(doc, 'worldbody');
-      const rootBody = findChild(worldbody, 'body');
+      const rootBody = (
+        robotAnalysis.rootLinkName
+          ? findChildren(worldbody, 'body').find((b) => b.attrs?.name === robotAnalysis.rootLinkName)
+          : null
+      ) ?? findPrimaryRobotBody(worldbody);
       if (rootBody) {
         rootBody.attrs.pos = formatVec(robotOptions.rootPos);
       }
@@ -324,9 +330,16 @@ export function composePlaygroundSceneXml({
             ctrllimited: 'true',
             ctrlrange: '-100 100'
           }));
+          addedActuators += 1;
         }
       }
     }
+  }
+
+  const hasDynamicObstacle = obstacles.some((obs) => Boolean(obs?.dynamic));
+  if (addedActuators > 0 || hasDynamicObstacle) {
+    // Drop pre-existing <keyframe> blocks when nq/nu changes so MuJoCo won't reject stale lengths
+    doc.children = doc.children.filter((c) => c.tag !== 'keyframe');
   }
 
   // Option settings

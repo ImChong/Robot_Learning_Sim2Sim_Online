@@ -957,7 +957,6 @@ import {
 import { createMicroduckGamepadController } from '@/utils/microduckGamepad.js';
 import { AMP_JOYSTICK_PROFILE } from '@/utils/ampJoystickCommand.js';
 import {
-  MICRODUCK_UNLOCK_CODE,
   isPolicyUnlocked,
   resolveUnlockedPolicyCodes
 } from '@/utils/hiddenPolicyUnlock.js';
@@ -1421,8 +1420,6 @@ export default {
         value: MICRODUCK_POLICY_VALUE,
         title: 'Microduck',
         descriptionKey: 'microduckDescription',
-        // 隐藏项：网址带 ?unlock=microduck 时才出现在下拉栏里。
-        unlockCode: MICRODUCK_UNLOCK_CODE,
         policyPath: microduckDefaultPolicyPaths().policyPath,
         onnxPath: microduckDefaultPolicyPaths().onnxPath,
         scenePath: MICRODUCK_SCENE_PATH

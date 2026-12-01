@@ -46,4 +46,4 @@
   - `[48..60]`：`Command13`（`[vx, vy, wz, head(4), body(6)]`）
 - **输出张量**：name = `actions`，dtype = `float32`，shape = `[1, 14]`
 - **物理步长**：`timestep = 0.005s`、`decimation = 4`、`control_dt = 0.02s`（50 Hz）
-- **解锁入口**：保持 URL 参数 `?unlock=microduck` 或 `#unlock=microduck`（当前标签页 `sessionStorage` 记忆）。
+- **演示入口**：直接在演示页面策略下拉框选择 `Microduck` 即可体验（仍兼容 URL 参数 `?unlock=microduck` / `#unlock=microduck`）。
