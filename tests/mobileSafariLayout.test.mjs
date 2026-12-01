@@ -111,3 +111,22 @@ test('Demo.vue bounds #mujoco-container cleanly and simulation/main.js tracks vi
   assert.match(simMain, /visualViewport\?\.removeEventListener\('resize',\s*this\._onWindowResizeBound\)/);
   assert.match(simMain, /_containerResizeObserver\?\.disconnect\?\.\(\)/);
 });
+
+test('App.vue keeps .brand-name visible on mobile with two-row layout and scroll-padding-top', () => {
+  const app = readFile('src/App.vue');
+
+  assert.doesNotMatch(app, /\.brand-name\s*\{[^}]*display:\s*none/s);
+
+  const htmlBlock = extractCssBlock(app, 'html');
+  assert.match(htmlBlock, /scroll-padding-top:\s*var\(--header-h\)\s*;/);
+
+  const mobile640Idx = app.indexOf('@media (max-width: 640px)');
+  const coarseIdx = app.indexOf('@media (pointer: coarse)');
+  assert.ok(mobile640Idx !== -1 && coarseIdx !== -1 && mobile640Idx < coarseIdx);
+
+  const mobile640Section = app.slice(mobile640Idx, coarseIdx);
+  assert.match(mobile640Section, /\.header-inner\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(mobile640Section, /\.site-title\s*\{[^}]*white-space:\s*normal/s);
+  assert.match(mobile640Section, /\.brand-name\s*\{[^}]*overflow-wrap:\s*break-word/s);
+  assert.match(mobile640Section, /\.header-mode-switch\s*\{[^}]*margin-inline-end:\s*auto/s);
+});
