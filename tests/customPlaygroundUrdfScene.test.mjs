@@ -6,12 +6,18 @@ import loadMujoco from 'mujoco-js';
 
 import {
   compileUrdfToMjcfText,
+  findPrimaryRobotBody,
   inspectRobotBundle
 } from '../src/simulation/customPlayground/urdfToMjcf.js';
 import {
   composePlaygroundSceneXml,
   createObstaclePreset
 } from '../src/simulation/customPlayground/sceneComposer.js';
+import {
+  findChild,
+  findChildren,
+  parseXmlDocument
+} from '../src/simulation/customPlayground/xmlLite.js';
 
 const enc = new TextEncoder();
 
@@ -131,4 +137,174 @@ test('g1_29dof_rev_1_0.urdf with repo STLs + obstacles compiles in MuJoCo WASM',
   } finally {
     model.delete();
   }
+});
+
+function decodeCString(namesArray, addr) {
+  let end = addr;
+  while (end < namesArray.length && namesArray[end] !== 0) {
+    end += 1;
+  }
+  return new TextDecoder('utf-8').decode(namesArray.subarray(addr, end));
+}
+
+test('microduck scene preserves include order, rootPos applies to trunk_base, and ball spawns separated in MuJoCo WASM', async () => {
+  const sceneDir = path.resolve('public/examples/scenes/microduck');
+  const assetsDir = path.join(sceneDir, 'assets');
+  const fileMap = new Map([
+    ['scene.xml', new Uint8Array(await fs.readFile(path.join(sceneDir, 'scene.xml')))],
+    ['robot_allcollisions.xml', new Uint8Array(await fs.readFile(path.join(sceneDir, 'robot_allcollisions.xml')))]
+  ]);
+  for (const name of await fs.readdir(assetsDir)) {
+    if (name.toLowerCase().endsWith('.stl')) {
+      fileMap.set(`assets/${name}`, new Uint8Array(await fs.readFile(path.join(assetsDir, name))));
+    }
+  }
+
+  const bundle = inspectRobotBundle(fileMap, 'scene.xml');
+  assert.equal(bundle.analysis.rootLinkName, 'trunk_base');
+  assert.deepEqual(bundle.analysis.suggestedRootPos, [0, 0, 0.12]);
+  assert.equal(bundle.analysis.missingMeshes.length, 0);
+
+  const sceneXml = composePlaygroundSceneXml({
+    robotAnalysis: bundle.analysis,
+    robotOptions: { rootPos: [0, 0, 0.125], floatingBase: true },
+    simConfig: { timestep: 0.005, integrator: 'implicitfast' },
+    obstacles: []
+  });
+
+  const parsed = parseXmlDocument(sceneXml);
+  const worldbody = findChild(parsed, 'worldbody');
+  const topBodies = findChildren(worldbody, 'body');
+  assert.deepEqual(topBodies.map((b) => b.attrs?.name), ['trunk_base', 'ball']);
+  assert.equal(topBodies[0].attrs?.pos, '0 0 0.125');
+  assert.equal(topBodies[1].attrs?.pos, '0.32 0 0.05');
+
+  const mujoco = await loadMujoco();
+  try { mujoco.FS.mkdir('/working'); } catch {}
+  for (const [k, v] of fileMap) {
+    const full = `/working/custom_robot/${k}`;
+    const parts = full.split('/').slice(1, -1);
+    let cur = '';
+    for (const p of parts) {
+      cur += `/${p}`;
+      try { mujoco.FS.mkdir(cur); } catch {}
+    }
+    mujoco.FS.writeFile(full, v);
+  }
+  mujoco.FS.writeFile('/working/__microduck_test__.xml', sceneXml);
+  const model = mujoco.MjModel.loadFromXML('/working/__microduck_test__.xml');
+  const data = new mujoco.MjData(model);
+  try {
+    assert.equal(model.nq, 28);
+    assert.equal(model.nv, 26);
+    assert.equal(model.nu, 14);
+
+    const namesArray = new Uint8Array(model.names);
+    const jntAdr = new Map();
+    for (let j = 0; j < model.njnt; j++) {
+      jntAdr.set(decodeCString(namesArray, model.name_jntadr[j]), model.jnt_qposadr[j]);
+    }
+    assert.equal(jntAdr.get('trunk_base_freejoint'), 0);
+    assert.equal(jntAdr.get('ball_freejoint'), 21);
+
+    mujoco.mj_forward(model, data);
+
+    const bodyPos = new Map();
+    for (let b = 1; b < model.nbody; b++) {
+      const bName = decodeCString(namesArray, model.name_bodyadr[b]);
+      bodyPos.set(bName, [data.xpos[b * 3 + 0], data.xpos[b * 3 + 1], data.xpos[b * 3 + 2]]);
+    }
+    const trunkPos = bodyPos.get('trunk_base');
+    const ballPos = bodyPos.get('ball');
+    assert.ok(trunkPos && ballPos);
+    const dist = Math.hypot(
+      trunkPos[0] - ballPos[0],
+      trunkPos[1] - ballPos[1],
+      trunkPos[2] - ballPos[2]
+    );
+    assert.ok(dist >= 0.30, `Expected trunk_base and ball separated by >= 0.30 m, got ${dist}`);
+
+    let ballGeomId = -1;
+    for (let g = 0; g < model.ngeom; g++) {
+      if (decodeCString(namesArray, model.name_geomadr[g]) === 'ball_geom') {
+        ballGeomId = g;
+        break;
+      }
+    }
+    assert.ok(ballGeomId >= 0);
+    const ballBodyId = model.geom_bodyid[ballGeomId];
+    let ballRobotContacts = 0;
+    for (let i = 0; i < data.ncon; i++) {
+      const c = data.contact.get(i);
+      const b1 = model.geom_bodyid[c.geom1];
+      const b2 = model.geom_bodyid[c.geom2];
+      c.delete?.();
+      if ((b1 === ballBodyId && b2 !== 0) || (b2 === ballBodyId && b1 !== 0)) {
+        ballRobotContacts += 1;
+      }
+    }
+    assert.equal(ballRobotContacts, 0, 'Ball should not contact any robot geom at initial spawn');
+  } finally {
+    data.delete();
+    model.delete();
+  }
+
+  // Also verify adding a dynamic obstacle strips stale keyframes cleanly and compiles (28 + 7 = 35 qpos)
+  const dynBall = createObstaclePreset('sphere', '_dyn', { dynamic: true });
+  const sceneWithObsXml = composePlaygroundSceneXml({
+    robotAnalysis: bundle.analysis,
+    robotOptions: { rootPos: [0, 0, 0.125], floatingBase: true },
+    simConfig: { timestep: 0.005, integrator: 'implicitfast' },
+    obstacles: [dynBall]
+  });
+  mujoco.FS.writeFile('/working/__microduck_obs_test__.xml', sceneWithObsXml);
+  const obsModel = mujoco.MjModel.loadFromXML('/working/__microduck_obs_test__.xml');
+  try {
+    assert.equal(obsModel.nq, 35);
+    assert.equal(obsModel.nu, 14);
+  } finally {
+    obsModel.delete();
+  }
+});
+
+test('findPrimaryRobotBody and composePlaygroundSceneXml target articulated trunk even when ball precedes it', () => {
+  const xmlText = `
+<mujoco model="ball_first_scene">
+  <worldbody>
+    <body name="ball" pos="0.4 0.1 0.05">
+      <freejoint name="ball_freejoint"/>
+      <geom type="sphere" size="0.05"/>
+    </body>
+    <body name="trunk_base" pos="0 0 0.12">
+      <freejoint name="trunk_freejoint"/>
+      <geom type="box" size="0.04 0.04 0.04"/>
+      <body name="leg" pos="0 0 -0.05">
+        <joint name="hip" type="hinge" axis="0 1 0"/>
+        <geom type="capsule" size="0.01 0.03"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="m_hip" joint="hip"/>
+  </actuator>
+</mujoco>`;
+
+  const bundle = inspectRobotBundle(new Map([['scene.xml', enc.encode(xmlText)]]), 'scene.xml');
+  assert.equal(bundle.analysis.rootLinkName, 'trunk_base');
+  assert.deepEqual(bundle.analysis.suggestedRootPos, [0, 0, 0.12]);
+
+  const worldbody = findChild(bundle.analysis.resolvedDoc, 'worldbody');
+  assert.equal(findPrimaryRobotBody(worldbody)?.attrs?.name, 'trunk_base');
+
+  const outXml = composePlaygroundSceneXml({
+    robotAnalysis: bundle.analysis,
+    robotOptions: { rootPos: [0, 0, 0.2] },
+    simConfig: { timestep: 0.005 },
+    obstacles: []
+  });
+  const outDoc = parseXmlDocument(outXml);
+  const outWorld = findChild(outDoc, 'worldbody');
+  const bodies = findChildren(outWorld, 'body');
+  assert.equal(bodies.find((b) => b.attrs?.name === 'ball')?.attrs?.pos, '0.4 0.1 0.05');
+  assert.equal(bodies.find((b) => b.attrs?.name === 'trunk_base')?.attrs?.pos, '0 0 0.2');
 });

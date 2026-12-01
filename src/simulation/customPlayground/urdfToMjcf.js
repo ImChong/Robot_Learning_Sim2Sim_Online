@@ -769,20 +769,50 @@ export function compileUrdfToMjcfText(analysis, options = {}) {
   return serializeXml(compileUrdfToMjcfElement(analysis, options));
 }
 
-function mergeChildNodes(targetRoot, sourceRoot, tagName) {
-  const srcNodes = findChildren(sourceRoot, tagName);
-  if (!srcNodes.length) return;
-  let dstNode = findChild(targetRoot, tagName);
-  for (const srcNode of srcNodes) {
-    if (!srcNode.children?.length) continue;
-    if (!dstNode) {
-      dstNode = createElement(tagName);
-      targetRoot.children.push(dstNode);
-    }
-    for (const child of srcNode.children) {
-      dstNode.children.push(cloneElement(child));
+const MJCF_SINGLETON_TAGS = new Set(['option', 'visual', 'statistic', 'size']);
+const MJCF_SECTION_TAGS = new Set([
+  'default',
+  'asset',
+  'worldbody',
+  'contact',
+  'tendon',
+  'equality',
+  'actuator',
+  'sensor',
+  'keyframe'
+]);
+
+/**
+ * Pick the primary articulated robot root body from a MuJoCo <worldbody> element.
+ * Ignores playground obstacle bodies and prefers the body subtree containing the most
+ * articulated (non-free) joints, breaking ties by document order.
+ */
+export function findPrimaryRobotBody(worldbody) {
+  if (!worldbody) return null;
+  const candidates = findChildren(worldbody, 'body').filter(
+    (b) => !(b.attrs?.name ?? '').startsWith('pg_obs_')
+  );
+  if (candidates.length <= 1) {
+    return candidates[0] ?? null;
+  }
+  let best = candidates[0];
+  let bestJointCount = -1;
+  for (const bodyEl of candidates) {
+    let jointCount = 0;
+    walkElements(bodyEl, (el) => {
+      if (el.tag === 'joint') {
+        const type = (el.attrs?.type || 'hinge').toLowerCase();
+        if (type !== 'free') {
+          jointCount += 1;
+        }
+      }
+    });
+    if (jointCount > bestJointCount) {
+      bestJointCount = jointCount;
+      best = bodyEl;
     }
   }
+  return best;
 }
 
 /**
@@ -840,8 +870,14 @@ export function analyzeMjcf(xmlText, entryPath, fileMap = new Map(), options = {
       }
     });
 
-    // Resolve <include file="..."/>
-    const remainingChildren = [];
+    // Resolve <include file="..."/> in exact document order so included robot bodies
+    // placed before outer scene bodies keep their original qpos/freejoint ordering.
+    const outerHasCompiler = Boolean(compiler);
+    let includedCompilerAttrs = null;
+    const seenSingletons = new Set(
+      doc.children.map((c) => c.tag).filter((tag) => MJCF_SINGLETON_TAGS.has(tag))
+    );
+    const expandedChildren = [];
     for (const child of doc.children) {
       if (child.tag === 'include' && child.attrs?.file) {
         const res = resolveAssetReference(child.attrs.file, dir, [], fileMap);
@@ -856,25 +892,68 @@ export function analyzeMjcf(xmlText, entryPath, fileMap = new Map(), options = {
         const incBytes = fileMap.get(res.resolvedPath);
         const incText = new TextDecoder('utf-8').decode(incBytes);
         const inlined = resolveAndInlineXml(incText, res.resolvedPath, localMeshDir, localTexDir);
-        for (const section of ['default', 'asset', 'worldbody', 'contact', 'tendon', 'equality', 'actuator', 'sensor']) {
-          mergeChildNodes(doc, inlined, section);
-        }
-        if (!findChild(doc, 'option') && findChild(inlined, 'option')) {
-          doc.children.unshift(cloneElement(findChild(inlined, 'option')));
+        for (const incChild of inlined.children) {
+          if (incChild.tag === 'compiler') {
+            if (!outerHasCompiler && !includedCompilerAttrs) {
+              includedCompilerAttrs = incChild.attrs;
+            }
+            continue;
+          }
+          if (MJCF_SINGLETON_TAGS.has(incChild.tag)) {
+            if (seenSingletons.has(incChild.tag)) {
+              continue;
+            }
+            seenSingletons.add(incChild.tag);
+          }
+          expandedChildren.push(incChild);
         }
         continue;
       }
-      remainingChildren.push(child);
+      expandedChildren.push(child);
     }
-    doc.children = remainingChildren;
+
+    // Consolidate repeatable MJCF section blocks while preserving child document order.
+    const consolidatedChildren = [];
+    const sectionByTag = new Map();
+    for (const child of expandedChildren) {
+      const shouldConsolidate = MJCF_SECTION_TAGS.has(child.tag)
+        && !(child.tag === 'default' && child.attrs?.class);
+      if (!shouldConsolidate) {
+        consolidatedChildren.push(child);
+        continue;
+      }
+      let targetSection = sectionByTag.get(child.tag);
+      if (!targetSection) {
+        targetSection = cloneElement(child);
+        sectionByTag.set(child.tag, targetSection);
+        consolidatedChildren.push(targetSection);
+      } else {
+        for (const grandChild of child.children ?? []) {
+          targetSection.children.push(cloneElement(grandChild));
+        }
+      }
+    }
+    doc.children = consolidatedChildren;
 
     // Normalize compiler meshdir/texturedir at top level so all rewritten paths resolve from /working/
-    if (compiler) {
-      compiler.attrs.meshdir = '.';
-      compiler.attrs.texturedir = '.';
-      delete compiler.attrs.strippath;
+    const activeCompiler = findChild(doc, 'compiler');
+    if (activeCompiler) {
+      activeCompiler.attrs.meshdir = '.';
+      activeCompiler.attrs.texturedir = '.';
+      if (!activeCompiler.attrs.autolimits && includedCompilerAttrs?.autolimits) {
+        activeCompiler.attrs.autolimits = includedCompilerAttrs.autolimits;
+      }
+      delete activeCompiler.attrs.strippath;
     } else {
-      doc.children.unshift(createElement('compiler', { angle: 'radian', meshdir: '.', texturedir: '.' }));
+      const compilerAttrs = {
+        angle: includedCompilerAttrs?.angle || 'radian',
+        meshdir: '.',
+        texturedir: '.'
+      };
+      if (includedCompilerAttrs?.autolimits) {
+        compilerAttrs.autolimits = includedCompilerAttrs.autolimits;
+      }
+      doc.children.unshift(createElement('compiler', compilerAttrs));
     }
 
     return doc;
@@ -909,11 +988,11 @@ export function analyzeMjcf(xmlText, entryPath, fileMap = new Map(), options = {
 
   const worldbody = findChild(resolvedDoc, 'worldbody');
   if (worldbody) {
-    const firstBody = findChild(worldbody, 'body');
-    if (firstBody) {
-      rootBodyName = firstBody.attrs?.name ?? 'root';
-      if (firstBody.attrs?.pos) {
-        suggestedRootPos = parseVec(firstBody.attrs.pos, 3, [0, 0, 0]);
+    const primaryBody = findPrimaryRobotBody(worldbody);
+    if (primaryBody) {
+      rootBodyName = primaryBody.attrs?.name ?? 'root';
+      if (primaryBody.attrs?.pos) {
+        suggestedRootPos = parseVec(primaryBody.attrs.pos, 3, [0, 0, 0]);
       }
     }
   }
