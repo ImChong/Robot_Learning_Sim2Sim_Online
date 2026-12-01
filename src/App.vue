@@ -409,6 +409,7 @@ body {
    也会在窗口右侧常驻一条空滚动条；改为 auto，只在内容真的超出视口时才出现。 */
 html {
   overflow-y: auto;
+  scroll-padding-top: var(--header-h);
   accent-color: var(--accent);
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -738,12 +739,50 @@ button:focus-visible,
 }
 
 @media (max-width: 640px) {
+  .header-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+  }
+
   .site-title {
     flex: 0 0 auto;
+    font-size: 0.9375rem;
+    line-height: 1.35rem;
+    white-space: normal;
   }
 
   .brand-name {
-    display: none;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
+
+  .header-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .header-mode-switch {
+    margin-inline-end: auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .header-inner {
+    padding-inline-start: max(10px, env(safe-area-inset-left, 0px));
+    padding-inline-end: max(10px, env(safe-area-inset-right, 0px));
+  }
+
+  .header-mode-btn {
+    padding: 0 6px;
+    font-size: 0.75rem;
+  }
+
+  .language-toggle {
+    padding: 0 6px;
+    font-size: 0.8125rem;
   }
 }
 
