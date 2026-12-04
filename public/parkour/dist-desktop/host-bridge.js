@@ -29,10 +29,10 @@
       sonicRimColor: 0xf4f6fa,
       sonicRimIntensity: 0.4,
       floor: {
-        base: '#171717',
-        grid: '#232322',
-        dotMinor: '#42423f',
-        dotMajor: '#696864'
+        base: '#16181c',
+        grid: '#272e3b',
+        dotMinor: '#3a4559',
+        dotMajor: '#536382'
       }
     },
     light: {
@@ -47,10 +47,10 @@
       sonicRimColor: 0xffffff,
       sonicRimIntensity: 0.42,
       floor: {
-        base: '#a7a399',
-        grid: '#959086',
-        dotMinor: '#7f7a70',
-        dotMajor: '#5c574e'
+        base: '#c9c6be',
+        grid: '#8c8980',
+        dotMinor: '#737068',
+        dotMajor: '#47453f'
       }
     }
   };
@@ -106,9 +106,9 @@
     }
 
     ctx.strokeStyle = floorSpec.grid;
-    ctx.globalAlpha = 0.7;
+    ctx.globalAlpha = 0.88;
     ctx.lineWidth = 1.5;
-    for (const p0 of [0, 256]) {
+    for (const p0 of [0, 256, size]) {
       ctx.beginPath();
       ctx.moveTo(p0, 0);
       ctx.lineTo(p0, size);
@@ -124,26 +124,24 @@
       for (let iy = 0; iy < size; iy += 64) {
         const isMajor = (ix % 256 === 0) && (iy % 256 === 0);
         ctx.fillStyle = isMajor ? floorSpec.dotMajor : floorSpec.dotMinor;
-        const radius = isMajor ? 2.4 : 1.5;
+        const radius = isMajor ? 3.1 : 1.8;
         ctx.beginPath();
         ctx.arc(ix, iy, radius, 0, Math.PI * 2);
         ctx.fill();
-        if (isMajor) {
-          if (ix === 0) {
-            ctx.beginPath();
-            ctx.arc(size, iy, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          if (iy === 0) {
-            ctx.beginPath();
-            ctx.arc(ix, size, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          if (ix === 0 && iy === 0) {
-            ctx.beginPath();
-            ctx.arc(size, size, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
+        if (ix === 0) {
+          ctx.beginPath();
+          ctx.arc(size, iy, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (iy === 0) {
+          ctx.beginPath();
+          ctx.arc(ix, size, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (ix === 0 && iy === 0) {
+          ctx.beginPath();
+          ctx.arc(size, size, radius, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     }
