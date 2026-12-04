@@ -20,10 +20,15 @@ function hexToRgb01(hex) {
   ];
 }
 
-test('classifyRobotPart distinguishes translucent, chromatic, shell, visor, and frame meshes (including black chest logo)', () => {
+test('classifyRobotPart distinguishes translucent, chromatic, shell, visor, and frame meshes (including black chest logo, hands, and ankle pitch links)', () => {
   // Translucent MicroDuck arena_wall
   assert.equal(
     classifyRobotPart({ origRgba: [0.55, 0.65, 0.78, 0.28], bodyName: 'world' }),
+    'translucent'
+  );
+  // Translucent precedence over G1 black-region body names
+  assert.equal(
+    classifyRobotPart({ origRgba: [0.7, 0.7, 0.7, 0.4], bodyName: 'left_rubber_hand' }),
     'translucent'
   );
   // Chromatic MicroDuck kick_ball / orange foot
@@ -40,9 +45,51 @@ test('classifyRobotPart distinguishes translucent, chromatic, shell, visor, and 
     classifyRobotPart({ origRgba: [0.7, 0.7, 0.7, 1], bodyName: 'torso_link' }),
     'shell'
   );
+  // Bright G1 URDF hands & ankle pitch links render in matte-satin black frame material
+  for (const bodyName of [
+    'left_rubber_hand',
+    'right_rubber_hand',
+    'left_ankle_pitch_link',
+    'right_ankle_pitch_link',
+  ]) {
+    assert.equal(
+      classifyRobotPart({ origRgba: [0.7, 0.7, 0.7, 1], bodyName }),
+      'frame'
+    );
+  }
+  // Welded G1 MJCF geoms: rubber hand mesh under wrist_yaw_link vs wrist yaw shell mesh
+  assert.equal(
+    classifyRobotPart({
+      origRgba: [0.7, 0.7, 0.7, 1],
+      bodyName: 'left_wrist_yaw_link',
+      meshName: 'left_rubber_hand',
+    }),
+    'frame'
+  );
+  assert.equal(
+    classifyRobotPart({
+      origRgba: [0.7, 0.7, 0.7, 1],
+      bodyName: 'left_wrist_yaw_link',
+      meshName: 'left_wrist_yaw_link',
+    }),
+    'shell'
+  );
+  // Non-G1 robot safety (Berkeley Humanoid Lite leg_left_ankle_pitch stays shell)
+  assert.equal(
+    classifyRobotPart({ origRgba: [0.7, 0.7, 0.7, 1], bodyName: 'leg_left_ankle_pitch' }),
+    'shell'
+  );
   // Dark G1 logo_link & chest logo render in matte-satin black frame material
   assert.equal(
     classifyRobotPart({ origRgba: [0.02, 0.02, 0.02, 1], bodyName: 'logo_link' }),
+    'frame'
+  );
+  assert.equal(
+    classifyRobotPart({
+      origRgba: [0.02, 0.02, 0.02, 1],
+      bodyName: 'torso_link',
+      meshName: 'logo_link',
+    }),
     'frame'
   );
   assert.equal(
@@ -57,6 +104,14 @@ test('classifyRobotPart distinguishes translucent, chromatic, shell, visor, and 
   // Dark head visor & upper torso
   assert.equal(
     classifyRobotPart({ origRgba: [0.02, 0.02, 0.02, 1], bodyName: 'head_link' }),
+    'visor'
+  );
+  assert.equal(
+    classifyRobotPart({
+      origRgba: [0.02, 0.02, 0.02, 1],
+      bodyName: 'torso_link',
+      meshName: 'head_link',
+    }),
     'visor'
   );
   assert.equal(

@@ -537,6 +537,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
       }
     }
 
+    let meshName = '';
     let geometry = new THREE.SphereGeometry(size[0] * 0.5);
     if (type == mujoco.mjtGeom.mjGEOM_PLANE.value) {
       // Special handling for plane later.
@@ -554,6 +555,16 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
       geometry = new THREE.BoxGeometry(size[0] * 2.0, size[2] * 2.0, size[1] * 2.0);
     } else if (type == mujoco.mjtGeom.mjGEOM_MESH.value) {
       let meshID = model.geom_dataid[g];
+      if (model.name_meshadr && meshID >= 0 && meshID < model.name_meshadr.length) {
+        let start_idx = model.name_meshadr[meshID];
+        if (start_idx >= 0) {
+          let end_idx = start_idx;
+          while (end_idx < names_array.length && names_array[end_idx] !== 0) {
+            end_idx++;
+          }
+          meshName = textDecoder.decode(names_array.subarray(start_idx, end_idx));
+        }
+      }
 
       if (!(meshID in meshes)) {
         geometry = new THREE.BufferGeometry();
@@ -709,6 +720,9 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
       mesh = new THREE.Mesh(geometry, currentMaterial);
       mesh.userData.__origRgba = [color[0], color[1], color[2], alpha];
       mesh.userData.__origVisible = true;
+      if (meshName) {
+        mesh.userData.__meshName = meshName;
+      }
     }
 
     mesh.castShadow = g == 0 ? false : true;
