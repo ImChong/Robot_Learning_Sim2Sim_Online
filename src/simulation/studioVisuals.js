@@ -39,11 +39,29 @@ export function isPresetObstacleColor(origRgba, tolerance = 0.025) {
  * Classifies a MuJoCo robot or scene-prop mesh into a visual material role
  * while keeping translucent and chromatic brand meshes intact.
  */
-export function classifyRobotPart({ origRgba, bodyName = '', geomSize = [0, 0, 0], geomPos = [0, 0, 0] } = {}) {
+export function classifyRobotPart({
+  origRgba,
+  bodyName = '',
+  meshName = '',
+  geomSize = [0, 0, 0],
+  geomPos = [0, 0, 0],
+} = {}) {
   const [r = 0.7, g = 0.7, b = 0.7, alpha = 1] = Array.isArray(origRgba) ? origRgba : [];
   if (alpha < 0.99) {
     return 'translucent';
   }
+
+  const name = String(bodyName || '').toLowerCase();
+  const mesh = String(meshName || '').toLowerCase();
+  if (
+    name.includes('rubber_hand')
+    || name.includes('ankle_pitch_link')
+    || mesh.includes('rubber_hand')
+    || mesh.includes('ankle_pitch_link')
+  ) {
+    return 'frame';
+  }
+
   const maxRgb = Math.max(r, g, b);
   const minRgb = Math.min(r, g, b);
   if (maxRgb - minRgb >= 0.15) {
@@ -53,19 +71,22 @@ export function classifyRobotPart({ origRgba, bodyName = '', geomSize = [0, 0, 0
     return 'shell';
   }
 
-  const name = String(bodyName || '').toLowerCase();
   const sizeY = Number(geomSize?.[1]) || 0;
   const ctrY = Number(geomPos?.[1]) || 0;
 
   const isLogo = name === 'logo_link'
     || name.includes('logo')
-    || (name.includes('torso') && sizeY < 0.14 && ctrY > 0.08 && ctrY < 0.32);
+    || mesh === 'logo_link'
+    || mesh.includes('logo')
+    || (name.includes('torso') && !mesh.includes('head') && !mesh.includes('visor') && sizeY < 0.14 && ctrY > 0.08 && ctrY < 0.32);
   if (isLogo) {
-    return 'accent';
+    return 'frame';
   }
 
   const isHead = name === 'head_link'
     || name.includes('visor')
+    || mesh === 'head_link'
+    || mesh.includes('visor')
     || (name.includes('torso') && !isLogo && ctrY >= 0.30);
   if (isHead) {
     return 'visor';
@@ -547,6 +568,7 @@ export class StudioVisualRig {
         const partRole = classifyRobotPart({
           origRgba,
           bodyName: bodyGroup.name,
+          meshName: child.userData.__meshName || '',
           geomSize: [this._tmpSize.x, this._tmpSize.y, this._tmpSize.z],
           geomPos: [
             this._tmpCenter.x + child.position.x,

@@ -860,6 +860,7 @@ export class CustomPlaygroundEngine {
         this.bodyIdByName.set(bName, b);
       }
 
+      let meshName = '';
       let geometry;
       if (type === mujoco.mjtGeom.mjGEOM_PLANE.value) {
         geometry = null;
@@ -875,6 +876,9 @@ export class CustomPlaygroundEngine {
         geometry = new THREE.BoxGeometry(size[0] * 2.0, size[2] * 2.0, size[1] * 2.0);
       } else if (type === mujoco.mjtGeom.mjGEOM_MESH.value) {
         const meshID = model.geom_dataid[g];
+        if (model.name_meshadr && meshID >= 0 && meshID < model.name_meshadr.length) {
+          meshName = decodeCString(namesArray, model.name_meshadr[meshID]);
+        }
         if (!(meshID in meshes)) {
           geometry = new THREE.BufferGeometry();
           const vStart = model.mesh_vertadr[meshID] * 3;
@@ -1000,6 +1004,9 @@ export class CustomPlaygroundEngine {
         mesh = new THREE.Mesh(geometry, mat);
         mesh.userData.__origRgba = [color[0], color[1], color[2], alpha];
         mesh.userData.__origVisible = true;
+        if (meshName) {
+          mesh.userData.__meshName = meshName;
+        }
       }
 
       mesh.castShadow = type !== mujoco.mjtGeom.mjGEOM_PLANE.value;
