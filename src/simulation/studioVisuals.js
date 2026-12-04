@@ -61,7 +61,7 @@ export function classifyRobotPart({ origRgba, bodyName = '', geomSize = [0, 0, 0
     || name.includes('logo')
     || (name.includes('torso') && sizeY < 0.14 && ctrY > 0.08 && ctrY < 0.32);
   if (isLogo) {
-    return 'accent';
+    return 'frame';
   }
 
   const isHead = name === 'head_link'

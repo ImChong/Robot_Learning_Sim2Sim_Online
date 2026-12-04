@@ -20,7 +20,7 @@ function hexToRgb01(hex) {
   ];
 }
 
-test('classifyRobotPart distinguishes translucent, chromatic, shell, accent, visor, and frame meshes', () => {
+test('classifyRobotPart distinguishes translucent, chromatic, shell, visor, and frame meshes (including black chest logo)', () => {
   // Translucent MicroDuck arena_wall
   assert.equal(
     classifyRobotPart({ origRgba: [0.55, 0.65, 0.78, 0.28], bodyName: 'world' }),
@@ -40,10 +40,10 @@ test('classifyRobotPart distinguishes translucent, chromatic, shell, accent, vis
     classifyRobotPart({ origRgba: [0.7, 0.7, 0.7, 1], bodyName: 'torso_link' }),
     'shell'
   );
-  // Dark G1 logo_link & chest logo
+  // Dark G1 logo_link & chest logo render in matte-satin black frame material
   assert.equal(
     classifyRobotPart({ origRgba: [0.02, 0.02, 0.02, 1], bodyName: 'logo_link' }),
-    'accent'
+    'frame'
   );
   assert.equal(
     classifyRobotPart({
@@ -52,7 +52,7 @@ test('classifyRobotPart distinguishes translucent, chromatic, shell, accent, vis
       geomSize: [0.04, 0.06, 0.02],
       geomPos: [0, 0.18, 0.06],
     }),
-    'accent'
+    'frame'
   );
   // Dark head visor & upper torso
   assert.equal(

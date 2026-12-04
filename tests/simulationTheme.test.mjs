@@ -24,7 +24,8 @@ test('getSimulationThemeSettings dark mode uses Proposal B (Notion Charcoal & Do
   assert.equal(dark.floor.base, '#171717');
   assert.equal(dark.floor.spotlight.color, '#8ab8fa');
   assert.equal(dark.robot.shell.color, '#e6e5e0');
-  assert.equal(dark.robot.accent.color, '#5b9cf6');
+  assert.equal(dark.robot.frame.color, '#1f1f1f');
+  assert.equal(dark.robot.accent, undefined);
   assert.equal(dark.obstacles.focal.color, '#5b9cf6');
 });
 
@@ -43,7 +44,7 @@ test('getSimulationThemeSettings light mode uses Proposal D colors with B dot-ma
   assert.equal(light.floor.spotlight, null);
   assert.equal(light.robot.shell.color, '#c4c9d1');
   assert.equal(light.robot.frame.color, '#191c22');
-  assert.equal(light.robot.accent.color, '#1947c2');
+  assert.equal(light.robot.accent, undefined);
   assert.equal(light.obstacles.focal.color, '#1947c2');
 });
 
