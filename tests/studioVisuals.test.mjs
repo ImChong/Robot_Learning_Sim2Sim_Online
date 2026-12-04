@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   classifyRobotPart,
   classifyObstaclePart,
+  drawDotMatrixCanvas,
   isPresetObstacleColor,
 } from '../src/simulation/studioVisuals.js';
 import {
@@ -180,4 +181,101 @@ test('createObstaclePreset uses violet-free OBSTACLE_PRESET_COLORS and unified s
   assert.equal(light.floor.style, 'dot-matrix');
   assert.ok(dark.floor.spotlight);
   assert.equal(light.floor.spotlight, null);
+});
+
+function createRecordingCanvasMock() {
+  const fills = [];
+  const strokes = [];
+  const dots = [];
+  let movePoint = null;
+  let linePoint = null;
+  let pendingArc = null;
+
+  const ctx = {
+    fillStyle: '',
+    strokeStyle: '',
+    globalAlpha: 1,
+    lineWidth: 1,
+    fillRect(x, y, w, h) {
+      fills.push({ fillStyle: this.fillStyle, x, y, w, h });
+    },
+    beginPath() {
+      movePoint = null;
+      linePoint = null;
+      pendingArc = null;
+    },
+    moveTo(x, y) {
+      movePoint = [x, y];
+    },
+    lineTo(x, y) {
+      linePoint = [x, y];
+    },
+    stroke() {
+      strokes.push({
+        strokeStyle: this.strokeStyle,
+        globalAlpha: this.globalAlpha,
+        lineWidth: this.lineWidth,
+        from: movePoint,
+        to: linePoint,
+      });
+    },
+    arc(x, y, radius) {
+      pendingArc = { x, y, radius };
+    },
+    fill() {
+      if (pendingArc) {
+        dots.push({ fillStyle: this.fillStyle, ...pendingArc });
+      }
+    },
+  };
+
+  return {
+    canvas: {
+      width: 0,
+      height: 0,
+      getContext(type) {
+        return type === '2d' ? ctx : null;
+      },
+    },
+    fills,
+    strokes,
+    dots,
+  };
+}
+
+test('drawDotMatrixCanvas renders crisp 1m seam-wrapped grid and 0.25m wrapped major/minor dots', () => {
+  for (const themeName of ['dark', 'light']) {
+    const floorSpec = getSimulationThemeSettings(themeName).floor;
+    const { canvas, fills, strokes, dots } = createRecordingCanvasMock();
+    drawDotMatrixCanvas(canvas, floorSpec);
+
+    assert.equal(canvas.width, 1024);
+    assert.equal(canvas.height, 1024);
+    assert.deepEqual(fills[0], { fillStyle: floorSpec.base, x: 0, y: 0, w: 1024, h: 1024 });
+
+    assert.equal(strokes.length, 6);
+    for (const stroke of strokes) {
+      assert.equal(stroke.strokeStyle, floorSpec.grid);
+      assert.equal(stroke.globalAlpha, 0.88);
+      assert.equal(stroke.lineWidth, 3);
+    }
+    const strokeCoords = strokes.map((s) => [s.from, s.to]);
+    for (const p0 of [0, 512, 1024]) {
+      assert.ok(strokeCoords.some(([a, b]) => a[0] === p0 && a[1] === 0 && b[0] === p0 && b[1] === 1024));
+      assert.ok(strokeCoords.some(([a, b]) => a[0] === 0 && a[1] === p0 && b[0] === 1024 && b[1] === p0));
+    }
+
+    assert.equal(dots.length, 81);
+    const dotByCoord = new Map(dots.map((d) => [`${d.x},${d.y}`, d]));
+    assert.equal(dotByCoord.size, 81);
+    for (let x = 0; x <= 1024; x += 128) {
+      for (let y = 0; y <= 1024; y += 128) {
+        const dot = dotByCoord.get(`${x},${y}`);
+        assert.ok(dot, `missing dot at (${x}, ${y}) for ${themeName}`);
+        const isMajor = (x % 512 === 0) && (y % 512 === 0);
+        assert.equal(dot.radius, isMajor ? 6.2 : 3.6);
+        assert.equal(dot.fillStyle, isMajor ? floorSpec.dotMajor : floorSpec.dotMinor);
+      }
+    }
+  }
 });

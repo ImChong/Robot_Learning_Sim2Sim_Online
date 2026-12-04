@@ -85,3 +85,141 @@ test('host bridge applyParkourVisualTheme matches theme.js dark B and light D se
   assert.equal(demo.sonicRim.intensity, lightExpected.sonicRimIntensity);
   assert.equal(demo.lights[0].intensity, 2 * lightExpected.lightIntensityScale);
 });
+
+test('host bridge draws Scheme A dot-matrix floor matching theme.js for dark and light modes', () => {
+  const bridgeSource = readFileSync(bridgePath, 'utf8');
+  let fills = [];
+  let strokes = [];
+  let dots = [];
+  let movePoint = null;
+  let linePoint = null;
+  let pendingArc = null;
+
+  const resetLog = () => {
+    fills = [];
+    strokes = [];
+    dots = [];
+  };
+
+  const ctx = {
+    fillStyle: '',
+    strokeStyle: '',
+    globalAlpha: 1,
+    lineWidth: 1,
+    fillRect(x, y, w, h) {
+      fills.push({ fillStyle: this.fillStyle, x, y, w, h });
+    },
+    beginPath() {
+      movePoint = null;
+      linePoint = null;
+      pendingArc = null;
+    },
+    moveTo(x, y) {
+      movePoint = [x, y];
+    },
+    lineTo(x, y) {
+      linePoint = [x, y];
+    },
+    stroke() {
+      strokes.push({
+        strokeStyle: this.strokeStyle,
+        globalAlpha: this.globalAlpha,
+        lineWidth: this.lineWidth,
+        from: movePoint,
+        to: linePoint
+      });
+    },
+    arc(x, y, radius) {
+      pendingArc = { x, y, radius };
+    },
+    fill() {
+      if (pendingArc) {
+        dots.push({ fillStyle: this.fillStyle, ...pendingArc });
+      }
+    },
+    getImageData(x, y, width, height) {
+      return { data: new Uint8Array(width * height * 4) };
+    }
+  };
+
+  const reflectorMap = {};
+  const demo = {
+    reflectors: [],
+    scene: {
+      background: { setRGB() {} },
+      fog: {}
+    },
+    lights: {},
+    lightBaseIntensities: new Map(),
+    renderer: { outputEncoding: 3001, toneMapping: 0, toneMappingExposure: 1 },
+    render() {}
+  };
+
+  const context = {
+    Uint8Array,
+    window: {
+      location: { origin: 'http://localhost' },
+      addEventListener() {},
+      __parkourDemo: demo
+    },
+    document: {
+      addEventListener() {},
+      createElement(tag) {
+        assert.equal(tag, 'canvas');
+        return {
+          width: 0,
+          height: 0,
+          getContext(type) {
+            return type === '2d' ? ctx : null;
+          }
+        };
+      }
+    },
+    parent: { postMessage() {} },
+    requestAnimationFrame() {},
+    setInterval() {},
+    clearInterval() {}
+  };
+  context.window.parent = context.parent;
+
+  vm.runInNewContext(bridgeSource, context);
+
+  demo.reflectors.push({
+    material: {
+      map: reflectorMap,
+      color: { setRGB() {} }
+    }
+  });
+
+  for (const themeName of ['dark', 'light']) {
+    resetLog();
+    demo.setVisualTheme(themeName);
+    const expectedFloor = getSimulationThemeSettings(themeName).floor;
+
+    assert.deepEqual(fills[0], { fillStyle: expectedFloor.base, x: 0, y: 0, w: 512, h: 512 });
+    assert.equal(strokes.length, 6);
+    for (const stroke of strokes) {
+      assert.equal(stroke.strokeStyle, expectedFloor.grid);
+      assert.equal(stroke.globalAlpha, 0.88);
+      assert.equal(stroke.lineWidth, 1.5);
+    }
+    const strokeCoords = strokes.map((s) => [s.from, s.to]);
+    for (const p0 of [0, 256, 512]) {
+      assert.ok(strokeCoords.some(([a, b]) => a[0] === p0 && a[1] === 0 && b[0] === p0 && b[1] === 512));
+      assert.ok(strokeCoords.some(([a, b]) => a[0] === 0 && a[1] === p0 && b[0] === 512 && b[1] === p0));
+    }
+
+    assert.equal(dots.length, 81);
+    const dotByCoord = new Map(dots.map((d) => [`${d.x},${d.y}`, d]));
+    assert.equal(dotByCoord.size, 81);
+    for (let x = 0; x <= 512; x += 64) {
+      for (let y = 0; y <= 512; y += 64) {
+        const dot = dotByCoord.get(`${x},${y}`);
+        assert.ok(dot, `missing parkour dot at (${x}, ${y}) for ${themeName}`);
+        const isMajor = (x % 256 === 0) && (y % 256 === 0);
+        assert.equal(dot.radius, isMajor ? 3.1 : 1.8);
+        assert.equal(dot.fillStyle, isMajor ? expectedFloor.dotMajor : expectedFloor.dotMinor);
+      }
+    }
+  }
+});

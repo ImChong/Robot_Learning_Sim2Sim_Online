@@ -21,7 +21,10 @@ test('getSimulationThemeSettings dark mode uses Proposal B (Notion Charcoal & Do
   assert.equal(dark.fogDensity, 0.05);
   assert.equal(dark.toneMappingExposure, 1.04);
   assert.equal(dark.floor.style, 'dot-matrix');
-  assert.equal(dark.floor.base, '#171717');
+  assert.equal(dark.floor.base, '#16181c');
+  assert.equal(dark.floor.grid, '#272e3b');
+  assert.equal(dark.floor.dotMinor, '#3a4559');
+  assert.equal(dark.floor.dotMajor, '#536382');
   assert.equal(dark.floor.spotlight.color, '#8ab8fa');
   assert.equal(dark.robot.shell.color, '#e6e5e0');
   assert.equal(dark.robot.frame.color, '#1f1f1f');
@@ -37,10 +40,10 @@ test('getSimulationThemeSettings light mode uses Proposal D colors with B dot-ma
   assert.equal(light.fogDensity, 0.044);
   assert.equal(light.toneMappingExposure, 1.0);
   assert.equal(light.floor.style, 'dot-matrix');
-  assert.equal(light.floor.base, '#a7a399');
-  assert.equal(light.floor.grid, '#959086');
-  assert.equal(light.floor.dotMinor, '#7f7a70');
-  assert.equal(light.floor.dotMajor, '#5c574e');
+  assert.equal(light.floor.base, '#c9c6be');
+  assert.equal(light.floor.grid, '#8c8980');
+  assert.equal(light.floor.dotMinor, '#737068');
+  assert.equal(light.floor.dotMajor, '#47453f');
   assert.equal(light.floor.spotlight, null);
   assert.equal(light.robot.shell.color, '#c4c9d1');
   assert.equal(light.robot.frame.color, '#191c22');
