@@ -23,7 +23,8 @@ async function waitForParkourReady(page) {
       const frame = document.querySelector('iframe.parkour-frame');
       const win = frame?.contentWindow;
       const demo = win?.__parkourDemo;
-      return demo?.model && demo?.policyController?.isReady;
+      return demo?.model && demo?.policyController?.hasInferred
+        && !document.querySelector('.v-dialog .v-progress-linear');
     },
     { timeout: TIMEOUT_MS, polling: 500 }
   );
@@ -70,11 +71,18 @@ async function main() {
   const browser = await puppeteer.launch({
     executablePath: CHROME_PATH,
     headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader']
   });
 
   try {
     const page = await browser.newPage();
+    const inferenceErrors = [];
+    page.on('console', (message) => {
+      if (/Policy inference error|Depth backbone inference failed/.test(message.text())) {
+        inferenceErrors.push(message.text());
+      }
+    });
+    if (!MOBILE) await page.setViewport({ width: 1440, height: 900 });
     if (MOBILE) {
       await page.emulate({
         name: 'iPhone 13',
@@ -95,11 +103,14 @@ async function main() {
     await page.waitForFunction(
       () => {
         const sel = document.querySelector('.v-select input');
-        return sel && !sel.closest('.v-input')?.classList?.contains?.('v-input--disabled');
+        return sel && !sel.closest('.v-input')?.classList?.contains?.('v-input--disabled')
+          && !document.querySelector('.v-dialog .v-progress-linear');
       },
       { timeout: 180000 }
     );
 
+    const expand = await page.$('.controls-mobile-collapsed .controls-toggle-btn');
+    if (expand) await expand.click();
     await page.evaluate(() => {
       document.querySelector('.controls-card .v-select .v-field')?.scrollIntoView({ block: 'center' });
     });
@@ -118,7 +129,7 @@ async function main() {
       }
     }
 
-    await page.waitForSelector('iframe.parkour-frame', { timeout: 30000 });
+    await page.waitForSelector('iframe.parkour-frame', { timeout: TIMEOUT_MS });
     await waitForParkourReady(page);
 
     await sleep(3000);
@@ -155,6 +166,9 @@ async function main() {
       );
     }
 
+    if (inferenceErrors.length) {
+      throw new Error(inferenceErrors.join('\n'));
+    }
     console.log('PASS: depth map visible and robot crossed first obstacle');
   } finally {
     await browser.close();
@@ -162,6 +176,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('FAIL:', err.message);
+  console.error('FAIL:', err);
   process.exit(1);
 });

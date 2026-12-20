@@ -115,3 +115,21 @@ export const AMP_KEYBOARD_CONTROL_ROWS = [
   { key: 'SHIFT', labelKey: 'ampKeySprint' },
   { key: 'ENTER', labelKey: 'ampKeyKnockdown' }
 ];
+
+// The unfocused scene receives keys on body. Keep movement after choosing a
+// policy, but never take activation or editing keys from a focused control.
+export function canUseSimulationShortcut(event) {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+    return false;
+  }
+  const target = event.target;
+  if (!target || shouldIgnoreAmpKeyboardTarget(target)) return false;
+  const doc = target.ownerDocument;
+  if (doc?.hidden || doc?.querySelector('dialog[open], .v-overlay--active[role="dialog"]')) return false;
+  if (target === doc?.body || target === doc?.documentElement) return true;
+  if (target.closest?.('[data-test="policy-select"]')) {
+    return target.getAttribute('aria-expanded') !== 'true'
+      && (isAmpMovementKey(event.code) || event.key === 'Shift');
+  }
+  return Boolean(target.closest?.('#mujoco-container, #playground-mujoco-container'));
+}

@@ -105,8 +105,8 @@ export class MuJoCoDemo {
     this.renderScale = Math.min(window.devicePixelRatio, 2);
     this.reflectionQuality = 2;
     this.reflectors = [];
-    this.renderer.setPixelRatio(this.renderScale);
-    this.renderer.setSize(this.getViewW(), this.getViewH());
+    this._resizeFrame = null;
+    this.syncDrawingBuffer();
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputEncoding = THREE.sRGBEncoding;
@@ -439,6 +439,10 @@ export class MuJoCoDemo {
       return;
     }
     this._disposed = true;
+    if (this._resizeFrame !== null) {
+      cancelAnimationFrame(this._resizeFrame);
+      this._resizeFrame = null;
+    }
     this.alive = false;
     if (this._visibilityResumeResolve) {
       const resolve = this._visibilityResumeResolve;
@@ -919,26 +923,35 @@ export class MuJoCoDemo {
   }
 
   onWindowResize() {
-    if (!this.camera || !this.renderer) {
-      return;
-    }
-    const w = this.getViewW();
-    const h = this.getViewH();
-    this.camera.aspect = w / h;
+    if (this._disposed || this._resizeFrame !== null) return;
+    this._resizeFrame = requestAnimationFrame(() => {
+      this._resizeFrame = null;
+      if (!this._disposed && this.syncDrawingBuffer()) {
+        this._lastRenderTime = 0;
+        this.render();
+      }
+    });
+  }
+
+  syncDrawingBuffer() {
+    const width = this.getViewW();
+    const height = this.getViewH();
+    const scale = this.renderScale;
+    const prev = this._drawingBuffer;
+    if (prev?.width === width && prev.height === height && prev.scale === scale) return false;
+    this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(this.renderScale);
-    this.renderer.setSize(w, h);
-    this._lastRenderTime = 0;
-    this.render();
+    // CSS sizes the canvas. Three's setPixelRatio also calls setSize, so update
+    // both the viewport and the pixel buffer in one operation instead.
+    this.renderer.setDrawingBufferSize(width, height, scale);
+    this._drawingBuffer = { width, height, scale };
+    return true;
   }
 
   setRenderScale(scale) {
-    const clamped = Math.max(0.5, Math.min(2.0, scale));
-    this.renderScale = clamped;
-    this.renderer.setPixelRatio(this.renderScale);
-    this.renderer.setSize(this.getViewW(), this.getViewH());
-    this._lastRenderTime = 0;
-    this.render();
+    if (!Number.isFinite(scale)) return;
+    this.renderScale = Math.max(0.5, Math.min(2.0, scale));
+    this.onWindowResize();
   }
 
   getReflectionQualityPreset(level = this.reflectionQuality) {

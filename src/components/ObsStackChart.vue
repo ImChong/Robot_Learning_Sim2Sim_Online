@@ -614,6 +614,7 @@ export default {
 }
 
 .stack-name-btn {
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -735,11 +736,11 @@ export default {
   min-width: 0;
   display: flex;
   gap: 2px;
-  height: 18px;
+  height: 28px;
   padding: 2px;
   border-radius: 5px;
   background: var(--stack-panel);
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 .stack-frame-latest .stack-strip {
@@ -788,6 +789,7 @@ export default {
 }
 
 .stack-seg-clickable {
+  min-width: 24px;
   cursor: pointer;
 }
 
@@ -856,13 +858,27 @@ export default {
   color: var(--stack-probe);
 }
 
-@container (max-width: 460px) {
+@container (max-width: 520px) {
   .stack-cell-range {
     display: none;
   }
 
   .stack-frame-range {
     width: 62px;
+  }
+}
+
+@media (pointer: coarse) {
+  .stack-name-btn {
+    min-height: 44px;
+  }
+
+  .stack-strip {
+    height: 48px;
+  }
+
+  .stack-seg-clickable {
+    min-width: 44px;
   }
 }
 

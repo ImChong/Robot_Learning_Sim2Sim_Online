@@ -59,8 +59,9 @@ function openAssetsDb() {
  * Save uploaded binary files into IndexedDB within the 50 MB budget.
  * Never throws if IndexedDB is blocked or quota is exceeded.
  * @param {Array<{ key: string, category: string, path: string, bytes: Uint8Array }>} items
+ * @param {string} assetRevision Shared by the config and its binary snapshot.
  */
-export async function savePlaygroundFilesCache(items) {
+export async function savePlaygroundFilesCache(items, assetRevision) {
   const report = {
     supported: true,
     cachedKeys: [],
@@ -73,14 +74,6 @@ export async function savePlaygroundFilesCache(items) {
   let db = null;
   try {
     db = await openAssetsDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.clear();
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-    });
-
     // Cache smaller / critical descriptors (URDF, XML, ONNX, scene meshes, then robot meshes) up to MAX_CACHE_BYTES
     const priorityScore = (item) => {
       if (item.category === 'robot' && /\.(urdf|xml)$/i.test(item.path)) return 0;
@@ -90,42 +83,39 @@ export async function savePlaygroundFilesCache(items) {
     };
     const sorted = items.toSorted((a, b) => priorityScore(a) - priorityScore(b));
 
-    for (const item of sorted) {
-      const size = item.bytes?.byteLength ?? 0;
-      if (report.usedBytes + size > MAX_CACHE_BYTES) {
-        report.skippedKeys.push({ key: item.key, path: item.path, size, reason: 'budget_exceeded' });
-        continue;
-      }
+    // Clear and replace in one transaction so an aborted put cannot leave a
+    // half-written workspace. Never match old bytes to a newer config.
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? new Error('Asset transaction aborted'));
+      const store = tx.objectStore(STORE_NAME);
       try {
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readwrite');
-          const store = tx.objectStore(STORE_NAME);
-          store.put({
-            key: item.key,
-            category: item.category,
-            path: item.path,
-            bytes: item.bytes.slice().buffer,
-            size,
-            savedAt: Date.now()
-          });
-          tx.oncomplete = resolve;
-          tx.onerror = () => reject(tx.error);
-        });
-        report.usedBytes += size;
-        report.cachedKeys.push({ key: item.key, path: item.path, size });
+        store.clear();
+        for (const item of sorted) {
+          const { key, category, path, bytes } = item;
+          const size = bytes.byteLength;
+          if (report.usedBytes + size > MAX_CACHE_BYTES) {
+            report.skippedKeys.push({ key, path, size, reason: 'budget_exceeded' });
+            continue;
+          }
+          store.put({ key, category, path, assetRevision, bytes: bytes.slice().buffer, size, savedAt: Date.now() });
+          report.usedBytes += size;
+          report.cachedKeys.push({ key, path, size });
+        }
       } catch (err) {
-        report.quotaExceeded = true;
-        report.skippedKeys.push({
-          key: item.key,
-          path: item.path,
-          size,
-          reason: err?.name === 'QuotaExceededError' ? 'quota_exceeded' : 'write_failed'
-        });
+        tx.abort();
+        reject(err);
       }
-    }
+    });
   } catch (err) {
-    report.supported = false;
+    report.supported = Boolean(db);
     report.quotaExceeded = err?.name === 'QuotaExceededError';
+    report.cachedKeys = [];
+    report.usedBytes = 0;
+    report.skippedKeys = items.map(({ key, path, bytes }) => ({
+      key, path, size: bytes.byteLength, reason: report.quotaExceeded ? 'quota_exceeded' : 'write_failed'
+    }));
     console.warn('Playground IndexedDB cache unavailable:', err);
   } finally {
     db?.close?.();
@@ -133,7 +123,7 @@ export async function savePlaygroundFilesCache(items) {
   return report;
 }
 
-export async function loadPlaygroundFilesCache() {
+export async function loadPlaygroundFilesCache(assetRevision) {
   let db = null;
   try {
     db = await openAssetsDb();
@@ -144,7 +134,7 @@ export async function loadPlaygroundFilesCache() {
       req.onsuccess = () => resolve(req.result ?? []);
       req.onerror = () => reject(req.error);
     });
-    return records.map((rec) => ({
+    return records.filter((rec) => rec.assetRevision === assetRevision).map((rec) => ({
       key: rec.key,
       category: rec.category,
       path: rec.path,

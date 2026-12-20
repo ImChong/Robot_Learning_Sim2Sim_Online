@@ -52,6 +52,10 @@
     ></iframe>
   </div>
   <div class="global-alerts">
+    <v-alert v-if="isParkourPolicy && parkourLoadFailed" type="error" class="notice-alert" role="alert">
+      {{ t.parkourInferenceFailed }}
+      <v-btn data-test="parkour-retry" @click="reset">{{ t.parkourRetry }}</v-btn>
+    </v-alert>
     <v-alert
       v-if="isSmallScreen"
       v-model="showSmallScreenAlert"
@@ -885,21 +889,18 @@
         </v-btn>
         <v-spacer />
         <span
-          v-if="parkourDepthDiagnosticCopyStatus === 'failed'"
-          class="text-caption text-error me-2"
+          class="text-caption me-2"
+          :class="{ 'text-error': parkourDepthDiagnosticCopyStatus === 'failed' }"
           role="status"
+          data-test="diagnostic-copy-status"
         >
-          {{ t.parkourDepthDiagnosticCopyFailed }}
+          <template v-if="parkourDepthDiagnosticCopyStatus">
+            {{ parkourDepthDiagnosticCopyStatus === 'failed' ? t.parkourDepthDiagnosticCopyFailed : t.parkourDepthDiagnosticCopied }}
+            <span v-if="diagnosticCopyCount > 1">×{{ diagnosticCopyCount }}</span>
+          </template>
         </span>
-        <span v-else class="sr-only" role="status">
-          {{ parkourDepthDiagnosticCopied ? t.parkourDepthDiagnosticCopied : '' }}
-        </span>
-        <v-btn color="primary" @click="copyParkourDepthDiagnostic">
-          {{
-            parkourDepthDiagnosticCopied
-              ? t.parkourDepthDiagnosticCopied
-              : t.parkourDepthDiagnosticCopy
-          }}
+        <v-btn color="primary" data-test="diagnostic-copy" @click="copyParkourDepthDiagnostic()">
+          {{ t.parkourDepthDiagnosticCopy }}
         </v-btn>
       </v-card-actions>
     </v-card>
@@ -925,7 +926,7 @@ import {
   computeAmpCommandFromKeys,
   isAmpKnockdownKey,
   isAmpMovementKey,
-  shouldIgnoreAmpKeyboardTarget
+  canUseSimulationShortcut
 } from '@/utils/ampKeyboardCommand.js';
 import {
   MICRODUCK_CMD_LIMITS,
@@ -1074,6 +1075,8 @@ const translations = {
     parkourResetRun: 'Reset run',
     parkourClimbNote: 'Climbing engages automatically while you hold W.',
     parkourFocusHint: 'Click the demo view first, then use the keys.',
+    parkourInferenceFailed: 'Parkour could not start. Check the depth model and try again.',
+    parkourRetry: 'Retry',
     parkourKeyboardFocusHint: 'Use WASD and Shift on the keyboard; the joystick knob follows while keys are held.',
     parkourSource: 'Embedded build from php-parkour, self-hosted in this site.',
     parkourDepthDiagnostic: 'Depth diagnostic',
@@ -1250,6 +1253,8 @@ const translations = {
     parkourResetRun: '重置当前回合',
     parkourClimbNote: '按住 W 时会自动触发攀爬。',
     parkourFocusHint: '请先点击演示画面，再使用键盘按键。',
+    parkourInferenceFailed: '跑酷策略启动失败，请检查深度模型和网络连接后重试。',
+    parkourRetry: '重试',
     parkourKeyboardFocusHint: '可用 WASD 与 Shift 键盘控制；按住按键时摇杆会同步显示方向。',
     parkourSource: '内嵌自 php-parkour 的构建，已自托管在本站。',
     parkourDepthDiagnostic: '深度诊断',
@@ -1382,6 +1387,7 @@ export default {
       isDefault: true
     },
     trackingTimer: null,
+    statsTimer: null,
     policies: [
       {
         value: 'g1-amp-walk-run-getup',
@@ -1457,6 +1463,7 @@ export default {
     controlPanelResize: null,
     parkourHostTeardown: false,
     parkourLoading: false,
+    parkourLoadFailed: false,
     parkourLoadProgress: 0,
     parkourReceivedProgress: false,
     parkourReloadKey: 0,
@@ -1467,7 +1474,7 @@ export default {
     parkourDepthDiagnosticOpen: false,
     parkourDepthDiagnosticReport: null,
     parkourDepthDiagnosticText: '',
-    parkourDepthDiagnosticCopied: false,
+    diagnosticCopyCount: 0,
     parkourDepthDiagnosticCopyStatus: '',
     parkourFrameMounted: false,
     bfmFps: null,
@@ -2460,7 +2467,7 @@ export default {
       }
 
       this.parkourDepthDiagnosticLoading = true;
-      this.parkourDepthDiagnosticCopied = false;
+      this.parkourDepthDiagnosticCopyStatus = '';
 
       try {
         const demo = this.$refs.parkourFrame?.contentWindow?.__parkourDemo ?? null;
@@ -2497,23 +2504,16 @@ export default {
         return;
       }
 
+      let result = 'copied';
       try {
         await navigator.clipboard.writeText(text);
-        if (!silent) {
-          clearTimeout(this._diagnosticCopyTimer);
-          this.parkourDepthDiagnosticCopied = true;
-          this.parkourDepthDiagnosticCopyStatus = 'copied';
-          this._diagnosticCopyTimer = window.setTimeout(() => {
-            this.parkourDepthDiagnosticCopied = false;
-            this.parkourDepthDiagnosticCopyStatus = '';
-          }, 2000);
-        }
       } catch {
-        if (!silent) {
-          this.parkourDepthDiagnosticCopied = false;
-          this.parkourDepthDiagnosticCopyStatus = 'failed';
-        }
+        result = 'failed';
       }
+      if (silent) return;
+      this.diagnosticCopyCount = this.parkourDepthDiagnosticCopyStatus === result
+        ? this.diagnosticCopyCount + 1 : 1;
+      this.parkourDepthDiagnosticCopyStatus = result;
     },
     onParkourJoystickInput({ active, w, a, d, highSpeed }) {
       if (!this.isParkourPolicy || this.state !== 1 || this.parkourLoading) {
@@ -2571,7 +2571,7 @@ export default {
       this.postParkourHostControl({ virtualInput: input });
     },
     handleParkourKeyDown(event) {
-      if (!this.isParkourPolicy || this.state !== 1 || this.isSmallScreen || this.shouldIgnoreAmpKeyboard(event)) {
+      if (!this.isParkourPolicy || this.state !== 1 || this.isSmallScreen) {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
@@ -2610,6 +2610,7 @@ export default {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (!this.parkourShiftHeld) return;
         this.parkourShiftHeld = event.getModifierState('Shift');
         this.applyParkourKeyboardCommand();
         return;
@@ -2617,8 +2618,7 @@ export default {
       if (!isParkourMovementKey(event.code)) {
         return;
       }
-      event.preventDefault();
-      this.parkourKeysHeld.delete(event.code);
+      if (!this.parkourKeysHeld.delete(event.code)) return;
       this.applyParkourKeyboardCommand();
     },
     onParkourKeyboardBlur() {
@@ -2679,9 +2679,6 @@ export default {
         }
       }
     },
-    shouldIgnoreAmpKeyboard(event) {
-      return shouldIgnoreAmpKeyboardTarget(event.target);
-    },
     clearAmpKeyboardState() {
       this.ampKeysHeld.clear();
       this.ampShiftHeld = false;
@@ -2700,7 +2697,7 @@ export default {
       this.onCmdChange();
     },
     handleAmpKeyDown(event) {
-      if (!this.isAmpPolicy || this.state !== 1 || this.shouldIgnoreAmpKeyboard(event)) {
+      if (!this.isAmpPolicy || this.state !== 1) {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
@@ -2732,6 +2729,7 @@ export default {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (!this.ampShiftHeld) return;
         this.ampShiftHeld = event.getModifierState('Shift');
         this.applyAmpKeyboardCommand();
         return;
@@ -2739,8 +2737,7 @@ export default {
       if (!isAmpMovementKey(event.code)) {
         return;
       }
-      event.preventDefault();
-      this.ampKeysHeld.delete(event.code);
+      if (!this.ampKeysHeld.delete(event.code)) return;
       this.applyAmpKeyboardCommand();
     },
     onAmpKeyboardBlur() {
@@ -2923,6 +2920,7 @@ export default {
         return;
       }
       const wasPaused = this.demo.params?.paused ?? false;
+      this.stopTrackingPoll();
       this.demo.params.paused = true;
       this.policyLoadError = '';
       try {
@@ -2949,7 +2947,6 @@ export default {
         this.reapplyCustomMotions();
         this.availableMotions = this.getAvailableMotions();
         this.currentMotion = this.demo.params.current_motion ?? this.availableMotions[0] ?? null;
-        this.updateTrackingState();
       } catch (error) {
         if (this.isStalePolicyChange(generation)) {
           return;
@@ -2959,6 +2956,7 @@ export default {
       } finally {
         if (!this.isStalePolicyChange(generation) && this.demo) {
           this.demo.params.paused = wasPaused;
+          this.startTrackingPoll();
         }
       }
       } finally {
@@ -3362,13 +3360,10 @@ export default {
       this.onCmdChange();
     },
     handleMicroduckKeyDown(event) {
-      if (!this.isMicroduckPolicy || this.state !== 1 || this.shouldIgnoreAmpKeyboard(event)) {
+      if (!this.isMicroduckPolicy || this.state !== 1) {
         return;
       }
       if (event.code === 'Space') {
-        if (event.target?.closest?.('button, [role="button"], a[href]')) {
-          return;
-        }
         if (event.repeat) {
           return;
         }
@@ -3416,6 +3411,7 @@ export default {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (!this.ampShiftHeld) return;
         this.ampShiftHeld = event.getModifierState('Shift');
         if (this.isMicroduckWalk) {
           this.applyMicroduckKeyboardCommand();
@@ -3425,8 +3421,7 @@ export default {
       if (!isMicroduckMovementKey(event.code)) {
         return;
       }
-      event.preventDefault();
-      this.ampKeysHeld.delete(event.code);
+      if (!this.ampKeysHeld.delete(event.code)) return;
       if (this.isMicroduckWalk) {
         this.applyMicroduckKeyboardCommand();
       }
@@ -3480,6 +3475,7 @@ export default {
     },
     startParkourLoad() {
       this.clearParkourLoadTimers();
+      this.parkourLoadFailed = false;
       this.parkourLoading = true;
       this.parkourLoadProgress = 0;
       this.parkourReceivedProgress = false;
@@ -3512,6 +3508,17 @@ export default {
       } catch (error) {
         /* focusing can throw in some browsers; safe to ignore */
       }
+    },
+    onParkourLoadFailure() {
+      if (!this.parkourLoading) return;
+      if (!this.isParkourPolicy) {
+        // BFM has its own reporter and keeps the existing fallback.
+        this.finishParkourLoading();
+        return;
+      }
+      this.clearParkourLoadTimers();
+      this.parkourLoading = false;
+      this.parkourLoadFailed = true;
     },
     finishParkourLoading() {
       this.clearParkourLoadTimers();
@@ -3587,33 +3594,21 @@ export default {
             this.parkourLoadProgress = pct;
           }
         }
-      } else if (data.type === 'ready') {
+      } else if (data.type === 'ready' && this.parkourLoading) {
         this.finishParkourLoading();
+      } else if (data.type === 'error') {
+        this.onParkourLoadFailure();
       }
     },
     onParkourLoad() {
-      // The iframe's HTML document loaded, but the heavy MuJoCo + ONNX assets
-      // are still downloading/initialising inside it. Keep the overlay until the
-      // embedded reporter posts 'ready' (scene painted); the timers below guard
-      // against the reporter being unavailable so we never hang on the loader.
       this.clearParkourLoadTimers();
-      if (!this.parkourLoading) {
-        this.focusParkourFrame();
-        return;
-      }
-      // If no progress arrives shortly, assume the reporter is missing and
-      // reveal the demo instead of waiting indefinitely.
+      if (!this.parkourLoading) return;
+      // An iframe load only confirms HTML delivery. Its reporter must also
+      // confirm a painted scene and a successful policy action.
       this.parkourFallbackTimer = setTimeout(() => {
-        if (this.parkourLoading && !this.parkourReceivedProgress) {
-          this.finishParkourLoading();
-        }
+        if (!this.parkourReceivedProgress) this.onParkourLoadFailure();
       }, 8000);
-      // Absolute cap so we never stay on the loader for a pathological load.
-      this.parkourHardTimer = setTimeout(() => {
-        if (this.parkourLoading) {
-          this.finishParkourLoading();
-        }
-      }, 180000);
+      this.parkourHardTimer = setTimeout(() => this.onParkourLoadFailure(), 180000);
     },
     backToDefault() {
       if (!this.demo) {
@@ -3627,18 +3622,19 @@ export default {
     },
     startTrackingPoll() {
       this.stopTrackingPoll();
-      this.updateTrackingState();
+      if (document.hidden || !this.demo || this.isExternalDemoPolicy) return;
       this.updatePerformanceStats();
-      this.trackingTimer = setInterval(() => {
+      this.statsTimer = setInterval(() => this.updatePerformanceStats(), 500);
+      if (this.isTrackingPolicy) {
         this.updateTrackingState();
-        this.updatePerformanceStats();
-      }, 33);
+        this.trackingTimer = setInterval(() => this.updateTrackingState(), 33);
+      }
     },
     stopTrackingPoll() {
-      if (this.trackingTimer) {
-        clearInterval(this.trackingTimer);
-        this.trackingTimer = null;
-      }
+      clearInterval(this.trackingTimer);
+      clearInterval(this.statsTimer);
+      this.trackingTimer = null;
+      this.statsTimer = null;
     },
     updateTrackingState() {
       const tracking = this.demo?.policyRunner?.tracking ?? null;
@@ -3858,10 +3854,12 @@ export default {
     this.policyBeforeChange = this.currentPolicy;
     this.init();
     this.keydown_listener = (event) => {
+      if (this.state !== 1 || !canUseSimulationShortcut(event)) return;
       this.handleParkourKeyDown(event);
       this.handleAmpKeyDown(event);
       this.handleMicroduckKeyDown(event);
-      if (event.code === 'Backspace' && !this.isParkourPolicy) {
+      if (event.code === 'Backspace' && !this.isExternalDemoPolicy && !event.repeat) {
+        event.preventDefault();
         this.reset();
       }
     };
@@ -3881,7 +3879,7 @@ export default {
         this.onMicroduckKeyboardBlur();
         this.onParkourKeyboardBlur();
         this.stopTrackingPoll();
-      } else if (this.state === 1 && !this.isExternalDemoPolicy && !this.trackingTimer) {
+      } else if (this.state === 1 && !this.isExternalDemoPolicy && !this.statsTimer) {
         this.startTrackingPoll();
       }
     };
@@ -3902,7 +3900,6 @@ export default {
   },
   beforeUnmount() {
     this.endControlPanelResize();
-    clearTimeout(this._diagnosticCopyTimer);
     this.stopTrackingPoll();
     this.detachMicroduckSimulationHooks();
     if (this.demo) {
@@ -4436,6 +4433,12 @@ export default {
 }
 
 @media (pointer: coarse) {
+  .controls :deep(.v-btn),
+  .parkour-depth-diagnostic-dialog :deep(.v-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .controls-mobile :deep(input),
   .controls-mobile :deep(textarea) {
     font-size: 16px;

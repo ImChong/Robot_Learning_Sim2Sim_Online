@@ -46,7 +46,8 @@
         </button>
       </div>
 
-      <div class="pg-hud-metrics" role="status">
+      <span class="visually-hidden" role="status" data-test="pg-hud-announcement">{{ hudAnnouncement }}</span>
+      <div class="pg-hud-metrics">
         <span>{{ t.simHzLabel }}: <strong class="pg-mono">{{ telemetry.simStepHz.toFixed(0) }} Hz</strong></span>
         <span>{{ t.policyHzLabel }}: <strong class="pg-mono">{{ telemetry.policyHz.toFixed(0) }} Hz</strong></span>
         <span>{{ t.contactsLabel }}: <strong class="pg-mono">{{ telemetry.totalContacts }}</strong></span>
@@ -166,6 +167,10 @@
       </div>
     </section>
 
+    <div v-if="!runtimeError && (configSaveFailed || cacheReport?.skippedKeys?.length)" class="pg-runtime-toast pg-cache-warning" role="status">
+      <span v-if="configSaveFailed">{{ t.configSaveFailed }}</span>
+      <span v-else>{{ t.cacheSkipped }} {{ cacheReport.skippedKeys.map((k) => k.path).join(', ') }}</span>
+    </div>
     <div v-if="runtimeError" class="pg-runtime-toast" role="alert">
       <span>{{ runtimeError }}</span>
       <button type="button" class="pg-icon-btn" aria-label="Dismiss" @click="runtimeError = ''">
@@ -277,11 +282,11 @@
             :diagnostics="modelDiagnostics"
             :loading-example="loadingExample"
             :loading-example-id="loadingExampleId"
-            @upload-files="handleUploadRobotFiles"
-            @upload-zip="handleUploadRobotZip"
+            @upload-files="trackImport(handleUploadRobotFiles($event))"
+            @upload-zip="trackImport(handleUploadRobotZip($event))"
             @select-entry="handleSelectRobotEntry"
             @update-robot-options="handleUpdateRobotOptions"
-            @load-builtin="handleLoadBuiltinExample"
+            @load-builtin="trackImport(handleLoadBuiltinExample($event))"
           />
 
           <PolicyConfigTab
@@ -297,8 +302,8 @@
             @duplicate-policy="duplicatePolicy"
             @delete-policy="deletePolicy"
             @update-policy="updatePolicy"
-            @upload-onnx="handleUploadOnnx"
-            @import-policy-meta="handleImportConfigFile($event, 'policy')"
+            @upload-onnx="trackImport(handleUploadOnnx($event))"
+            @import-policy-meta="trackImport(handleImportConfigFile($event, 'policy'))"
           />
 
           <SceneEditorTab
@@ -309,7 +314,7 @@
             :selected-obstacle-id="selectedObstacleId"
             :scene-error="sceneError"
             @add-obstacle="addObstacle"
-            @upload-scene-meshes="handleUploadSceneMeshes"
+            @upload-scene-meshes="trackImport(handleUploadSceneMeshes($event))"
             @select-obstacle="selectObstacle"
             @update-obstacle="updateObstacle"
             @duplicate-obstacle="duplicateObstacle"
@@ -347,8 +352,8 @@
             :cache-report="cacheReport"
             :status-message="configStatusMessage"
             @export-config="handleExportConfig"
-            @import-config="handleImportConfigFile($event, 'workspace')"
-            @clear-cache="handleClearCache"
+            @import-config="trackImport(handleImportConfigFile($event, 'workspace'))"
+            @clear-cache="trackImport(handleClearCache())"
           />
         </div>
       </template>
@@ -367,6 +372,7 @@
 <script setup>
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
 import loadMujoco from '@/simulation/loadMujoco.js';
+import { canUseSimulationShortcut } from '@/utils/ampKeyboardCommand.js';
 import { playgroundTranslations } from '@/components/playground/playgroundI18n.js';
 import { PLAYGROUND_GUIDE_STEPS } from '@/components/playground/guideSteps.js';
 import { buildPlaygroundWorkflowState } from '@/components/playground/playgroundWorkflow.js';
@@ -451,6 +457,11 @@ let autoPhaseTimer = null;
 let saveTimer = null;
 let pendingSaveBinaries = false;
 let activeSavePromise = Promise.resolve();
+let assetRevision;
+let disposed = false;
+const pendingImports = new Set();
+const pendingOnnx = new Map();
+const configSaveFailed = ref(false);
 const keysHeld = new Set();
 
 const activePolicy = computed(() => (
@@ -497,6 +508,15 @@ const statusText = computed(() => {
   return validation.value.valid ? t.value.statusReady : t.value.statusIdle;
 });
 
+// Announce discrete playback changes only. Errors have their own alert and
+// the continuously changing telemetry remains readable on demand.
+const hudAnnouncement = ref('');
+watch([isRunning, isPaused, () => config.activePolicyId], () => {
+  hudAnnouncement.value = isRunning.value && !runtimeError.value
+    ? [statusText.value, activePolicy.value?.name].filter(Boolean).join(' · ')
+    : '';
+});
+
 const tablistRef = ref(null);
 
 const workflowState = computed(() => buildPlaygroundWorkflowState({
@@ -533,7 +553,8 @@ async function focusModelSection(sectionSelector, focusSelector) {
   activeTab.value = 'model';
   await nextTick();
   const section = document.querySelector(sectionSelector);
-  section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  section?.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
   const target = focusSelector ? document.querySelector(focusSelector) : null;
   target?.focus?.({ preventScroll: true });
 }
@@ -573,56 +594,65 @@ function onTabKeydown(e) {
   }
 }
 
-async function flushAutoSaveNow() {
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  const manifest = {
-    robotEntry: config.robot.entryPath,
-    robotFiles: Array.from(robotFiles.value.keys()),
-    sceneMeshFiles: Array.from(sceneMeshFiles.value.keys())
-  };
-  savePlaygroundConfigLocal(exportPlaygroundConfig(config, manifest));
-  if (pendingSaveBinaries) {
-    pendingSaveBinaries = false;
-    const items = [];
-    for (const [path, bytes] of robotFiles.value.entries()) {
-      items.push({ key: `robot:${path}`, category: 'robot', path, bytes });
-    }
-    for (const [path, bytes] of sceneMeshFiles.value.entries()) {
-      items.push({ key: `scene:${path}`, category: 'scene', path, bytes });
-    }
-    for (const [policyId, bytes] of onnxFilesByPolicyId.value.entries()) {
-      const pol = config.policies.find((p) => p.id === policyId);
-      items.push({
-        key: `policy:${policyId}`,
-        category: 'policy',
-        path: pol?.onnxFileName || `${policyId}.onnx`,
-        bytes
-      });
-    }
-    activeSavePromise = activeSavePromise.then(async () => {
-      cacheReport.value = await savePlaygroundFilesCache(items);
-    });
-    await activeSavePromise;
-  } else {
-    await activeSavePromise;
+async function trackImport(task) {
+  pendingImports.add(task);
+  try {
+    await task;
+  } finally {
+    pendingImports.delete(task);
   }
 }
 
-function scheduleAutoSave(includeBinaries = false) {
-  if (includeBinaries) {
-    pendingSaveBinaries = true;
+function collectAssets() {
+  const items = [];
+  for (const [path, bytes] of robotFiles.value) {
+    items.push({ key: `robot:${path}`, category: 'robot', path, bytes });
   }
-  const manifest = {
-    robotEntry: config.robot.entryPath,
-    robotFiles: Array.from(robotFiles.value.keys()),
-    sceneMeshFiles: Array.from(sceneMeshFiles.value.keys())
-  };
-  savePlaygroundConfigLocal(exportPlaygroundConfig(config, manifest));
+  for (const [path, bytes] of sceneMeshFiles.value) {
+    items.push({ key: `scene:${path}`, category: 'scene', path, bytes });
+  }
+  for (const pol of config.policies) {
+    const bytes = onnxFilesByPolicyId.value.get(pol.id);
+    if (bytes) {
+      items.push({ key: `policy:${pol.id}`, category: 'policy', path: pol.onnxFileName || `${pol.id}.onnx`, bytes });
+    }
+  }
+  return items;
+}
+
+function flushAutoSaveNow() {
+  if (saveTimer === null) return activeSavePromise;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    flushAutoSaveNow();
-  }, 150);
+  saveTimer = null;
+  const items = pendingSaveBinaries ? collectAssets() : null;
+  pendingSaveBinaries = false;
+  if (items) assetRevision = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  const revision = assetRevision;
+  const json = exportPlaygroundConfig(config, {
+    assetRevision: revision,
+    robotFiles: [...robotFiles.value.keys()],
+    sceneMeshFiles: [...sceneMeshFiles.value.keys()]
+  });
+  // Serialize snapshots so a slow file write cannot overwrite a later edit.
+  activeSavePromise = activeSavePromise.then(async () => {
+    if (items) cacheReport.value = await savePlaygroundFilesCache(items, revision);
+    configSaveFailed.value = !savePlaygroundConfigLocal(json);
+  });
+  return activeSavePromise;
+}
+
+async function waitForAutoSave() {
+  do {
+    await Promise.allSettled([...pendingImports]);
+    await flushAutoSaveNow();
+  } while (pendingImports.size || saveTimer !== null);
+}
+
+function scheduleAutoSave(includeBinaries = false) {
+  if (disposed) return;
+  pendingSaveBinaries ||= includeBinaries;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushAutoSaveNow, 150);
 }
 
 async function ensureEngine() {
@@ -873,8 +903,12 @@ function updatePolicy(updated) {
 
 async function handleUploadOnnx({ policyId, file }) {
   runtimeError.value = '';
+  pendingOnnx.set(policyId, file);
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    // Two files can finish reading in the opposite order from selection.
+    const idx = config.policies.findIndex((p) => p.id === policyId);
+    if (pendingOnnx.get(policyId) !== file || idx < 0) return;
     const info = inspectOnnxBytes(bytes);
 
     const nextBytes = new Map(onnxFilesByPolicyId.value);
@@ -885,26 +919,27 @@ async function handleUploadOnnx({ policyId, file }) {
     nextInfo.set(policyId, info);
     onnxInfoByPolicyId.value = nextInfo;
 
-    const idx = config.policies.findIndex((p) => p.id === policyId);
-    if (idx >= 0) {
-      const cur = config.policies[idx];
-      const nextPol = {
-        ...cur,
-        onnxFileName: file.name,
-        inputTensorName: info.primaryInputName ?? cur.inputTensorName,
-        outputTensorName: info.primaryOutputName ?? cur.outputTensorName
-      };
-      if (
-        (!nextPol.jointMappings || nextPol.jointMappings.length === 0)
-        && robotAnalysis.value?.joints?.length
-      ) {
-        nextPol.jointMappings = createJointMappingsFromRobot(robotAnalysis.value.joints);
-      }
-      config.policies[idx] = nextPol;
+    const cur = config.policies[idx];
+    const nextPol = {
+      ...cur,
+      onnxFileName: file.name,
+      inputTensorName: info.primaryInputName ?? cur.inputTensorName,
+      outputTensorName: info.primaryOutputName ?? cur.outputTensorName
+    };
+    if (
+      (!nextPol.jointMappings || nextPol.jointMappings.length === 0)
+      && robotAnalysis.value?.joints?.length
+    ) {
+      nextPol.jointMappings = createJointMappingsFromRobot(robotAnalysis.value.joints);
     }
+    config.policies[idx] = nextPol;
     scheduleAutoSave(true);
   } catch (err) {
-    runtimeError.value = `ONNX parse failed: ${err?.message || String(err)}`;
+    if (pendingOnnx.get(policyId) === file) {
+      runtimeError.value = `ONNX parse failed: ${err?.message || String(err)}`;
+    }
+  } finally {
+    if (pendingOnnx.get(policyId) === file) pendingOnnx.delete(policyId);
   }
 }
 
@@ -1218,7 +1253,7 @@ function applyImportedConfigObject(imported, targetMode = 'workspace') {
   }
   onnxFilesByPolicyId.value = nextBytes;
   onnxInfoByPolicyId.value = nextInfo;
-  scheduleAutoSave(false);
+  if (targetMode !== 'restore') scheduleAutoSave(true);
 }
 
 async function handleImportConfigFile(file, targetMode = 'workspace') {
@@ -1239,8 +1274,17 @@ async function handleImportConfigFile(file, targetMode = 'workspace') {
 }
 
 async function handleClearCache() {
-  clearPlaygroundConfigLocal();
-  await clearPlaygroundFilesCache();
+  await Promise.allSettled([...pendingImports]);
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  pendingSaveBinaries = false;
+  assetRevision = undefined;
+  activeSavePromise = activeSavePromise.then(async () => {
+    clearPlaygroundConfigLocal();
+    await clearPlaygroundFilesCache();
+  });
+  await activeSavePromise;
+  configSaveFailed.value = false;
   await engine?.dispose?.();
   engine = null;
   isRunning.value = false;
@@ -1440,13 +1484,12 @@ watch(guideStepIndex, (idx) => {
 
 function handleKeyDown(e) {
   if (!keyboardEnabled.value || !isRunning.value) return;
-  const tag = e.target?.tagName?.toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (!canUseSimulationShortcut(e)) return;
 
   const key = e.key.toLowerCase();
   if (key === ' ') {
     e.preventDefault();
-    triggerPhase();
+    if (!e.repeat) triggerPhase();
     return;
   }
   if (['w', 's', 'a', 'd', 'q', 'e'].includes(key)) {
@@ -1501,7 +1544,17 @@ function syncTelemetryTimer() {
   }, 150);
 }
 
+function releaseKeyboard() {
+  if (!keysHeld.size) return;
+  keysHeld.clear();
+  recomputeKeyboardVelocity();
+}
+
 function handleVisibilityChange() {
+  if (document.hidden) {
+    releaseKeyboard();
+    flushAutoSaveNow();
+  }
   syncTelemetryTimer();
   syncAutoPhaseTimer();
 }
@@ -1513,6 +1566,7 @@ watch(() => config.sim.autoRepeatPhase, () => {
 onMounted(async () => {
   document.addEventListener('keydown', handleKeyDown);
   document.addEventListener('keyup', handleKeyUp);
+  window.addEventListener('blur', releaseKeyboard);
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
   syncTelemetryTimer();
@@ -1520,7 +1574,17 @@ onMounted(async () => {
 
   // Restore auto-saved config & cached IndexedDB assets
   const savedJson = loadPlaygroundConfigLocal();
-  const cachedRecords = await loadPlaygroundFilesCache();
+  let imported;
+  if (savedJson) {
+    try {
+      imported = importPlaygroundConfig(savedJson, {});
+      assetRevision = imported.fileManifest?.assetRevision;
+    } catch {
+      // Do not attach orphan files to a corrupt configuration.
+    }
+  }
+  const cachedRecords = imported ? await loadPlaygroundFilesCache(assetRevision) : [];
+  if (disposed) return;
   if (cachedRecords.length > 0) {
     const restoredRobot = new Map();
     const restoredScene = new Map();
@@ -1558,13 +1622,16 @@ onMounted(async () => {
     };
   }
 
-  if (savedJson) {
-    try {
-      const imported = importPlaygroundConfig(savedJson, {});
-      applyImportedConfigObject(imported);
-    } catch {
-      // ignore invalid stored json
-    }
+  if (imported) {
+    applyImportedConfigObject(imported, 'restore');
+    const manifest = imported.fileManifest ?? {};
+    const missing = [
+      ...(manifest.robotFiles ?? []).filter((name) => !robotFiles.value.has(name)),
+      ...(manifest.sceneMeshFiles ?? []).filter((name) => !sceneMeshFiles.value.has(name)),
+      ...config.policies.filter((pol) => pol.onnxFileName && !onnxFilesByPolicyId.value.has(pol.id))
+        .map((pol) => pol.onnxFileName)
+    ];
+    cacheReport.value = { ...cacheReport.value, skippedKeys: missing.map((path) => ({ path })) };
   }
 
   if (robotFiles.value.size > 0) {
@@ -1582,9 +1649,11 @@ onBeforeUnmount(async () => {
   telemetryTimer = null;
   clearInterval(autoPhaseTimer);
   autoPhaseTimer = null;
-  clearTimeout(saveTimer);
+  disposed = true;
+  flushAutoSaveNow();
   document.removeEventListener('keydown', handleKeyDown);
   document.removeEventListener('keyup', handleKeyUp);
+  window.removeEventListener('blur', releaseKeyboard);
   document.removeEventListener('visibilitychange', handleVisibilityChange);
   await engine?.dispose?.();
   engine = null;
@@ -1606,7 +1675,7 @@ defineExpose({
   updateCommands,
   openGuide,
   isGuideOpen: () => guideOpen.value,
-  waitForAutoSave: flushAutoSaveNow
+  waitForAutoSave
 });
 </script>
 
@@ -1702,6 +1771,12 @@ defineExpose({
 .pg-status-error {
   background: rgba(239, 95, 95, 0.18);
   color: #ff8c8c;
+}
+
+.pg-cache-warning {
+  max-height: 25vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 .pg-runtime-toast {
@@ -2217,10 +2292,19 @@ defineExpose({
 }
 
 .pg-btn-primary,
+.pg-hud :deep(.pg-btn-primary),
 .pg-drawer-body :deep(.pg-btn-primary) {
   background: var(--accent);
   border-color: var(--accent);
-  color: #111622;
+  color: var(--on-accent);
+}
+
+@media (hover: hover) {
+  .pg-btn-primary:enabled:hover,
+  .pg-drawer-body :deep(.pg-btn-primary:enabled:hover) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
 }
 
 .pg-drawer-body :deep(.pg-btn-danger) {
@@ -2808,6 +2892,15 @@ defineExpose({
 }
 
 @media (pointer: coarse) {
+  .pg-root :deep(button[type="button"]),
+  .pg-root :deep(.pg-btn),
+  .pg-drawer-body :deep(.pg-check-row),
+  .pg-drawer-body :deep(.pg-input),
+  .pg-drawer-body :deep(.pg-select) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .pg-drawer-body :deep(.pg-input),
   .pg-drawer-body :deep(.pg-select),
   .pg-drawer-body :deep(.pg-select-cell),

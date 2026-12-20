@@ -7,6 +7,7 @@ import {
   computeAmpCommandFromKeys,
   isAmpKnockdownKey,
   isAmpMovementKey,
+  canUseSimulationShortcut,
   shouldIgnoreAmpKeyboardTarget
 } from '../src/utils/ampKeyboardCommand.js';
 
@@ -80,4 +81,23 @@ describe('ampKeyboardCommand', () => {
     );
     assert.equal(shouldIgnoreAmpKeyboardTarget({ tagName: 'CANVAS' }), false);
   });
+});
+
+test('simulation keyboard commands respect controls, modal dialogs and IME', () => {
+  const doc = { querySelector: () => null };
+  const body = { tagName: 'BODY', ownerDocument: doc };
+  doc.body = body;
+  const event = { code: 'Enter', target: body };
+  assert.equal(canUseSimulationShortcut(event), true);
+  for (const flag of ['ctrlKey', 'altKey', 'metaKey', 'defaultPrevented', 'isComposing']) {
+    assert.equal(canUseSimulationShortcut({ ...event, [flag]: true }), false);
+  }
+  for (const tagName of ['INPUT', 'TEXTAREA', 'BUTTON', 'A', 'SELECT', 'SUMMARY']) {
+    assert.equal(canUseSimulationShortcut({ ...event, target: { tagName } }), false);
+  }
+  const select = { ...body, tagName: 'INPUT', readOnly: true, closest: () => true, getAttribute: () => 'false' };
+  assert.equal(canUseSimulationShortcut({ ...event, target: select }), false);
+  assert.equal(canUseSimulationShortcut({ ...event, target: select, code: 'KeyW' }), true);
+  doc.querySelector = () => ({ open: true });
+  assert.equal(canUseSimulationShortcut(event), false);
 });

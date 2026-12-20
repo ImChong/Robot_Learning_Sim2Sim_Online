@@ -16,7 +16,7 @@
         ref="importInput"
         type="file"
         accept=".json,.yaml,.yml"
-        class="visually-hidden"
+        hidden
         data-test="pg-import-config-input"
         @change="onImportSelected"
       />
@@ -30,7 +30,7 @@
       <p class="pg-hint">{{ t.cacheQuotaHint }}</p>
       <div class="pg-meta-line mt-2">{{ cacheUsageText }}</div>
       <div v-if="cacheReport?.skippedKeys?.length" class="pg-alert pg-alert-warning mt-2">
-        {{ cacheReport.skippedKeys.length }} large file(s) exceeded the 50 MB local cache cap and will need re-upload after reload:
+        {{ t.cacheSkipped }}
         {{ cacheReport.skippedKeys.map((k) => k.path).join(', ') }}
       </div>
       <button

@@ -401,6 +401,7 @@ export default {
 <style scoped>
 .scope-shell {
   container-type: inline-size;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -452,7 +453,8 @@ export default {
 }
 
 .scope-window-input {
-  width: 42px;
+  width: 44px;
+  min-height: 24px;
   padding: 1px 4px;
   border-radius: 6px;
   border: 1px solid var(--viz-line);
@@ -530,6 +532,7 @@ export default {
 }
 
 .scope-legend-item {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -556,7 +559,8 @@ export default {
 
 .scope-legend-toggle {
   flex: 1;
-  min-width: 0;
+  min-width: 24px;
+  min-height: 24px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -603,18 +607,6 @@ export default {
   cursor: pointer;
 }
 
-@media (pointer: coarse) {
-  .scope-legend {
-    gap: 8px;
-  }
-
-  .scope-legend-remove::after {
-    content: '';
-    position: absolute;
-    inset: -10px;
-  }
-}
-
 .scope-legend-remove:hover,
 .scope-legend-remove:focus-visible {
   opacity: 1;
@@ -640,9 +632,44 @@ export default {
   font-size: 0.6rem;
 }
 
+@media (pointer: coarse) {
+  .scope-legend {
+    gap: 8px;
+  }
+
+  .scope-window-input,
+  .scope-actions :deep(.v-btn),
+  .scope-legend-toggle {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Reserve the extra 10px on each side of the compact remove icon. */
+  .scope-legend .scope-legend-item {
+    gap: 10px;
+    padding: 0 10px 0 6px;
+  }
+
+  .scope-legend-remove::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}
+
 @container (max-width: 520px) {
+  .scope-stats {
+    flex-wrap: wrap;
+  }
+
   .scope-main {
     flex-direction: column;
+    /* Keep both the plot and the scrollable legend reachable on short screens. */
+    min-height: 218px;
+  }
+
+  .scope-chart {
+    min-height: 112px;
   }
 
   .scope-legend {

@@ -1,8 +1,7 @@
 /**
  * Vite plugin (build only): emit a production-only Service Worker (`sw.js`) with
- * NetworkFirst for navigations and bounded CacheFirst for same-origin static and
- * MuJoCo/ONNX simulation assets. Skips cross-origin analytics, Range requests,
- * and cleans up obsolete cache versions on activation.
+ * Revalidate mutable assets, keep Vite's fingerprinted files cache-first and
+ * retain a bounded offline fallback for each deployment scope.
  */
 import { createHash } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
@@ -15,10 +14,12 @@ const STATIC_OR_SIM_ASSET_RE = '\\.(?:js|mjs|css|woff2?|svg|png|wasm|onnx|xml|st
 
 export function createServiceWorkerSource(version, { maxEntries = DEFAULT_MAX_CACHE_ENTRIES } = {}) {
   const safeVersion = String(version || 'v1').replace(/[^A-Za-z0-9._-]/g, '');
-  const cacheName = `${SW_CACHE_PREFIX}${safeVersion}`;
   return `/* Generated at build time by vite-plugin-service-worker.mjs */
-const CACHE_PREFIX = ${JSON.stringify(SW_CACHE_PREFIX)};
-const CACHE_NAME = ${JSON.stringify(cacheName)};
+const SCOPE = self.registration.scope;
+const CACHE_PREFIX = ${JSON.stringify(SW_CACHE_PREFIX)} + encodeURIComponent(SCOPE) + ':';
+const CACHE_NAME = CACHE_PREFIX + ${JSON.stringify(safeVersion)};
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const HASHED_ASSET = /^assets\\/[^/]+-[\\w-]{8,}\\.[a-z0-9]+$/i;
 const MAX_CACHE_ENTRIES = ${Number(maxEntries) || DEFAULT_MAX_CACHE_ENTRIES};
 const CACHEABLE_ASSET_RE = new RegExp(${JSON.stringify(STATIC_OR_SIM_ASSET_RE)}, 'i');
 
@@ -48,31 +49,32 @@ async function putBounded(cache, request, response) {
   }
 }
 
-async function handleNavigate(request) {
-  const cache = await caches.open(CACHE_NAME);
+async function readFresh(cache, request) {
+  const response = await cache.match(request);
+  if (!response) return;
+  const date = Date.parse(response.headers.get('Date'));
+  if (Date.now() - date <= MAX_AGE_MS) return response;
+  await cache.delete(request);
+}
+
+async function handleRequest(request, immutable) {
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
+  if (immutable && cache) {
+    const cached = await readFresh(cache, request).catch(() => null);
+    if (cached) return cached;
+  }
   try {
-    const response = await fetch(request);
-    if (response && response.ok && response.type === 'basic') {
+    // A fixed URL may change without changing the JS bundle (including ONNX).
+    // Let HTTP validators avoid downloading unchanged models.
+    const response = await fetch(request, immutable ? {} : { cache: 'no-cache' });
+    if (cache && response.ok && response.type === 'basic' && !/no-store/i.test(response.headers.get('Cache-Control'))) {
       await putBounded(cache, request, response.clone()).catch(() => {});
     }
     return response;
   } catch {
-    const cached = await cache.match(request);
+    const cached = cache && await readFresh(cache, request).catch(() => null);
     return cached || Response.error();
   }
-}
-
-async function handleCacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
-  if (cached) {
-    return cached;
-  }
-  const response = await fetch(request);
-  if (response && response.ok && response.type === 'basic') {
-    await putBounded(cache, request, response.clone()).catch(() => {});
-  }
-  return response;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -81,15 +83,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname === self.location.pathname) {
+  if (!url.href.startsWith(SCOPE) || url.pathname === self.location.pathname) {
     return;
   }
-  if (request.mode === 'navigate') {
-    event.respondWith(handleNavigate(request));
-    return;
-  }
-  if (CACHEABLE_ASSET_RE.test(url.pathname)) {
-    event.respondWith(handleCacheFirst(request));
+  if (request.mode === 'navigate' || CACHEABLE_ASSET_RE.test(url.pathname)) {
+    const relativePath = url.href.slice(SCOPE.length).split(/[?#]/)[0];
+    event.respondWith(handleRequest(request, HASHED_ASSET.test(relativePath)));
   }
 });
 `;

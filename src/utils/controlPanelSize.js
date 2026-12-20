@@ -14,9 +14,6 @@ export function clampControlPanelSize(width, height) {
 }
 
 export function loadControlPanelSize() {
-  if (typeof localStorage === 'undefined') {
-    return { ...DEFAULT_CONTROL_PANEL_SIZE };
-  }
   try {
     const raw = localStorage.getItem(CONTROL_PANEL_SIZE_KEY);
     if (!raw) {
@@ -33,9 +30,6 @@ export function loadControlPanelSize() {
 }
 
 export function saveControlPanelSize(width, height) {
-  if (typeof localStorage === 'undefined') {
-    return;
-  }
   try {
     localStorage.setItem(CONTROL_PANEL_SIZE_KEY, JSON.stringify({ width, height }));
   } catch {

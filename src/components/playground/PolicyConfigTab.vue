@@ -2,26 +2,45 @@
   <div class="pg-tab-stack">
     <fieldset class="pg-fieldset">
       <legend class="pg-legend">{{ t.policiesLegend }}</legend>
-      <div class="pg-policy-tabs" role="tablist" :aria-label="t.policiesLegend">
-        <button
-          v-for="pol in policies"
-          :key="pol.id"
-          type="button"
-          role="tab"
-          :aria-selected="pol.id === activePolicy?.id ? 'true' : 'false'"
-          :class="['pg-chip-btn', { active: pol.id === activePolicy?.id }]"
-          :data-test="`pg-policy-tab-${pol.id}`"
-          @click="$emit('select-policy', pol.id)"
+      <div class="pg-btn-row">
+        <div
+          v-if="policies.length"
+          class="pg-policy-tabs"
+          role="tablist"
+          :aria-label="t.policiesLegend"
+          @keydown="onPolicyKeydown"
         >
-          {{ pol.name }}
-        </button>
-        <button type="button" class="pg-btn pg-btn-sm" data-test="pg-add-policy-btn" @click="$emit('add-policy')">
+          <button
+            v-for="(pol, index) in policies"
+            :id="`pg-policy-choice-${index}`"
+            :key="pol.id"
+            type="button"
+            role="tab"
+            aria-controls="pg-policy-panel"
+            :aria-selected="index === activeIndex"
+            :tabindex="index === activeIndex ? 0 : -1"
+            :class="['pg-chip-btn', { active: index === activeIndex }]"
+            :data-test="`pg-policy-tab-${pol.id}`"
+            @click="$emit('select-policy', pol.id)"
+          >
+            {{ pol.name || `${t.policyNameLabel} ${index + 1}` }}
+          </button>
+        </div>
+        <button type="button" class="pg-btn pg-btn-sm" data-test="pg-add-policy-btn" @click="editPolicies('add-policy')">
           <i class="ph ph-plus" aria-hidden="true"></i>
           <span>{{ t.addPolicyBtn }}</span>
         </button>
       </div>
+    </fieldset>
 
-      <div v-if="activePolicy" class="pg-policy-header-actions mt-2">
+    <div
+      v-if="activePolicy"
+      id="pg-policy-panel"
+      role="tabpanel"
+      class="pg-tab-stack"
+      :aria-labelledby="`pg-policy-choice-${activeIndex}`"
+    >
+      <div class="pg-policy-header-actions">
         <div class="pg-field" style="flex: 1">
           <label class="pg-label" for="pg-pol-name">{{ t.policyNameLabel }}</label>
           <input
@@ -32,20 +51,21 @@
             @input="patchPolicy({ name: $event.target.value })"
           />
         </div>
-        <button type="button" class="pg-btn pg-btn-sm" @click="$emit('duplicate-policy', activePolicy.id)">
+        <button type="button" class="pg-btn pg-btn-sm" @click="editPolicies('duplicate-policy')">
           {{ t.duplicatePolicyBtn }}
         </button>
         <button
           v-if="policies.length > 1"
           type="button"
           class="pg-btn pg-btn-sm pg-btn-danger"
-          @click="$emit('delete-policy', activePolicy.id)"
+          data-test="pg-delete-policy-btn"
+          @click="editPolicies('delete-policy')"
         >
           {{ t.deletePolicyBtn }}
         </button>
       </div>
 
-      <div v-if="activePolicy" class="pg-btn-row mt-2">
+      <div class="pg-btn-row">
         <button type="button" class="pg-btn pg-btn-primary" data-test="pg-upload-onnx-btn" @click="onnxInput?.click()">
           <i class="ph ph-upload-simple" aria-hidden="true"></i>
           <span>{{ t.uploadOnnxBtn }}</span>
@@ -59,7 +79,7 @@
         ref="onnxInput"
         type="file"
         accept=".onnx"
-        class="visually-hidden"
+        hidden
         data-test="pg-onnx-file-input"
         @change="onOnnxSelected"
       />
@@ -67,7 +87,7 @@
         ref="metaInput"
         type="file"
         accept=".json,.yaml,.yml"
-        class="visually-hidden"
+        hidden
         data-test="pg-policy-meta-input"
         @change="onMetaSelected"
       />
@@ -75,10 +95,8 @@
       <div v-if="activePolicy?.onnxFileName" class="pg-meta-line">
         ONNX: <span class="pg-mono">{{ activePolicy.onnxFileName }}</span>
       </div>
-      <p v-else-if="activePolicy" class="pg-hint">{{ t.onnxNotLoaded }}</p>
-    </fieldset>
+      <p v-else class="pg-hint">{{ t.onnxNotLoaded }}</p>
 
-    <template v-if="activePolicy">
       <div v-if="activeOnnxInfo" class="pg-section">
         <h3 class="pg-subheading">{{ t.onnxSummaryTitle }}</h3>
         <div class="pg-table-wrap">
@@ -739,12 +757,12 @@
           </table>
         </div>
       </fieldset>
-    </template>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import FilterableSelect from './FilterableSelect.vue';
 import {
   OBS_TERM_BY_ID,
@@ -781,6 +799,33 @@ const emit = defineEmits([
   'upload-onnx',
   'import-policy-meta'
 ]);
+
+const activeIndex = computed(() => props.policies.findIndex((p) => p.id === props.activePolicy?.id));
+
+function focusActiveTab() {
+  nextTick(() => document.getElementById(`pg-policy-choice-${activeIndex.value}`)?.focus());
+}
+
+function editPolicies(action) {
+  if (action === 'add-policy') emit(action);
+  else emit(action, props.activePolicy.id);
+  focusActiveTab();
+}
+
+function onPolicyKeydown(event) {
+  const count = props.policies.length;
+  let index = activeIndex.value;
+  switch (event.key) {
+    case 'ArrowLeft': index = (index + count - 1) % count; break;
+    case 'ArrowRight': index = (index + 1) % count; break;
+    case 'Home': index = 0; break;
+    case 'End': index = count - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  emit('select-policy', props.policies[index].id);
+  focusActiveTab();
+}
 
 const unusedJointValue = UNUSED_JOINT_VALUE;
 const onnxInput = ref(null);

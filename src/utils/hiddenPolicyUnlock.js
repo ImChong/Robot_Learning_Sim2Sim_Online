@@ -51,9 +51,9 @@ export function parseUnlockCodes(locationLike = globalThis.location) {
 }
 
 /** 读取本会话已解锁的指令。 */
-export function readStoredUnlockCodes(storage = globalThis.sessionStorage) {
+export function readStoredUnlockCodes(storage) {
   try {
-    const raw = storage?.getItem(UNLOCK_STORAGE_KEY);
+    const raw = (storage === undefined ? globalThis.sessionStorage : storage)?.getItem(UNLOCK_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? [...new Set(normalizeCodes(parsed))] : [];
   } catch {
@@ -63,10 +63,10 @@ export function readStoredUnlockCodes(storage = globalThis.sessionStorage) {
 }
 
 /** 记住已解锁的指令，供整页重载后继续使用。 */
-export function storeUnlockCodes(codes, storage = globalThis.sessionStorage) {
+export function storeUnlockCodes(codes, storage) {
   const normalized = [...toCodeSet(codes)];
   try {
-    storage?.setItem(UNLOCK_STORAGE_KEY, JSON.stringify(normalized));
+    (storage === undefined ? globalThis.sessionStorage : storage)?.setItem(UNLOCK_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     /* 无痕模式 */
   }
@@ -76,7 +76,7 @@ export function storeUnlockCodes(codes, storage = globalThis.sessionStorage) {
 /** 合并网址里的指令与本会话已解锁的指令，并持久化。 */
 export function resolveUnlockedPolicyCodes(
   locationLike = globalThis.location,
-  storage = globalThis.sessionStorage
+  storage
 ) {
   const fromUrl = parseUnlockCodes(locationLike);
   const stored = readStoredUnlockCodes(storage);
