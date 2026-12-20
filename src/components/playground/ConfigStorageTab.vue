@@ -16,7 +16,7 @@
         ref="importInput"
         type="file"
         accept=".json,.yaml,.yml"
-        class="visually-hidden"
+        hidden
         data-test="pg-import-config-input"
         @change="onImportSelected"
       />

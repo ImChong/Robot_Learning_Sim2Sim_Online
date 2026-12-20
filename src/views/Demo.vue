@@ -889,21 +889,18 @@
         </v-btn>
         <v-spacer />
         <span
-          v-if="parkourDepthDiagnosticCopyStatus === 'failed'"
-          class="text-caption text-error me-2"
+          class="text-caption me-2"
+          :class="{ 'text-error': parkourDepthDiagnosticCopyStatus === 'failed' }"
           role="status"
+          data-test="diagnostic-copy-status"
         >
-          {{ t.parkourDepthDiagnosticCopyFailed }}
+          <template v-if="parkourDepthDiagnosticCopyStatus">
+            {{ parkourDepthDiagnosticCopyStatus === 'failed' ? t.parkourDepthDiagnosticCopyFailed : t.parkourDepthDiagnosticCopied }}
+            <span v-if="diagnosticCopyCount > 1">×{{ diagnosticCopyCount }}</span>
+          </template>
         </span>
-        <span v-else class="sr-only" role="status">
-          {{ parkourDepthDiagnosticCopied ? t.parkourDepthDiagnosticCopied : '' }}
-        </span>
-        <v-btn color="primary" @click="copyParkourDepthDiagnostic">
-          {{
-            parkourDepthDiagnosticCopied
-              ? t.parkourDepthDiagnosticCopied
-              : t.parkourDepthDiagnosticCopy
-          }}
+        <v-btn color="primary" data-test="diagnostic-copy" @click="copyParkourDepthDiagnostic()">
+          {{ t.parkourDepthDiagnosticCopy }}
         </v-btn>
       </v-card-actions>
     </v-card>
@@ -1477,7 +1474,7 @@ export default {
     parkourDepthDiagnosticOpen: false,
     parkourDepthDiagnosticReport: null,
     parkourDepthDiagnosticText: '',
-    parkourDepthDiagnosticCopied: false,
+    diagnosticCopyCount: 0,
     parkourDepthDiagnosticCopyStatus: '',
     parkourFrameMounted: false,
     bfmFps: null,
@@ -2470,7 +2467,7 @@ export default {
       }
 
       this.parkourDepthDiagnosticLoading = true;
-      this.parkourDepthDiagnosticCopied = false;
+      this.parkourDepthDiagnosticCopyStatus = '';
 
       try {
         const demo = this.$refs.parkourFrame?.contentWindow?.__parkourDemo ?? null;
@@ -2507,23 +2504,16 @@ export default {
         return;
       }
 
+      let result = 'copied';
       try {
         await navigator.clipboard.writeText(text);
-        if (!silent) {
-          clearTimeout(this._diagnosticCopyTimer);
-          this.parkourDepthDiagnosticCopied = true;
-          this.parkourDepthDiagnosticCopyStatus = 'copied';
-          this._diagnosticCopyTimer = window.setTimeout(() => {
-            this.parkourDepthDiagnosticCopied = false;
-            this.parkourDepthDiagnosticCopyStatus = '';
-          }, 2000);
-        }
       } catch {
-        if (!silent) {
-          this.parkourDepthDiagnosticCopied = false;
-          this.parkourDepthDiagnosticCopyStatus = 'failed';
-        }
+        result = 'failed';
       }
+      if (silent) return;
+      this.diagnosticCopyCount = this.parkourDepthDiagnosticCopyStatus === result
+        ? this.diagnosticCopyCount + 1 : 1;
+      this.parkourDepthDiagnosticCopyStatus = result;
     },
     onParkourJoystickInput({ active, w, a, d, highSpeed }) {
       if (!this.isParkourPolicy || this.state !== 1 || this.parkourLoading) {
@@ -3910,7 +3900,6 @@ export default {
   },
   beforeUnmount() {
     this.endControlPanelResize();
-    clearTimeout(this._diagnosticCopyTimer);
     this.stopTrackingPoll();
     this.detachMicroduckSimulationHooks();
     if (this.demo) {
@@ -4444,6 +4433,12 @@ export default {
 }
 
 @media (pointer: coarse) {
+  .controls :deep(.v-btn),
+  .parkour-depth-diagnostic-dialog :deep(.v-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .controls-mobile :deep(input),
   .controls-mobile :deep(textarea) {
     font-size: 16px;

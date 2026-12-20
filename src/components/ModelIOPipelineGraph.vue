@@ -1318,12 +1318,9 @@ export default {
   will-change: transform;
 }
 
-.pipeline-viewport-animate .pipeline-transform {
-  transition: transform 0.26s var(--ease);
-}
-
+.pipeline-viewport-animate .pipeline-transform,
 .pipeline-viewport-animate .pipeline-lane-header {
-  transition: transform 0.26s var(--ease), width 0.26s var(--ease);
+  transition: transform 0.26s var(--ease);
 }
 
 @media (prefers-reduced-motion: reduce) {

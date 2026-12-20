@@ -46,7 +46,8 @@
         </button>
       </div>
 
-      <div class="pg-hud-metrics" role="status">
+      <span class="visually-hidden" role="status" data-test="pg-hud-announcement">{{ hudAnnouncement }}</span>
+      <div class="pg-hud-metrics">
         <span>{{ t.simHzLabel }}: <strong class="pg-mono">{{ telemetry.simStepHz.toFixed(0) }} Hz</strong></span>
         <span>{{ t.policyHzLabel }}: <strong class="pg-mono">{{ telemetry.policyHz.toFixed(0) }} Hz</strong></span>
         <span>{{ t.contactsLabel }}: <strong class="pg-mono">{{ telemetry.totalContacts }}</strong></span>
@@ -507,6 +508,15 @@ const statusText = computed(() => {
   return validation.value.valid ? t.value.statusReady : t.value.statusIdle;
 });
 
+// Announce discrete playback changes only. Errors have their own alert and
+// the continuously changing telemetry remains readable on demand.
+const hudAnnouncement = ref('');
+watch([isRunning, isPaused, () => config.activePolicyId], () => {
+  hudAnnouncement.value = isRunning.value && !runtimeError.value
+    ? [statusText.value, activePolicy.value?.name].filter(Boolean).join(' · ')
+    : '';
+});
+
 const tablistRef = ref(null);
 
 const workflowState = computed(() => buildPlaygroundWorkflowState({
@@ -543,7 +553,8 @@ async function focusModelSection(sectionSelector, focusSelector) {
   activeTab.value = 'model';
   await nextTick();
   const section = document.querySelector(sectionSelector);
-  section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  section?.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
   const target = focusSelector ? document.querySelector(focusSelector) : null;
   target?.focus?.({ preventScroll: true });
 }
@@ -2281,10 +2292,19 @@ defineExpose({
 }
 
 .pg-btn-primary,
+.pg-hud :deep(.pg-btn-primary),
 .pg-drawer-body :deep(.pg-btn-primary) {
   background: var(--accent);
   border-color: var(--accent);
-  color: #111622;
+  color: var(--on-accent);
+}
+
+@media (hover: hover) {
+  .pg-btn-primary:enabled:hover,
+  .pg-drawer-body :deep(.pg-btn-primary:enabled:hover) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
 }
 
 .pg-drawer-body :deep(.pg-btn-danger) {
@@ -2872,6 +2892,15 @@ defineExpose({
 }
 
 @media (pointer: coarse) {
+  .pg-root :deep(button[type="button"]),
+  .pg-root :deep(.pg-btn),
+  .pg-drawer-body :deep(.pg-check-row),
+  .pg-drawer-body :deep(.pg-input),
+  .pg-drawer-body :deep(.pg-select) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .pg-drawer-body :deep(.pg-input),
   .pg-drawer-body :deep(.pg-select),
   .pg-drawer-body :deep(.pg-select-cell),

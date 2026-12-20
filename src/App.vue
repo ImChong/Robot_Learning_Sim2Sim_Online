@@ -342,6 +342,7 @@ watch(
   --text: #eceae5;
   --text-muted: #9b9b9b;
   --accent: #7aa7ee;
+  --on-accent: #111622;
   --accent-hover: color-mix(in oklab, var(--accent) 80%, #ffffff);
   --header-bg: #181818;
   --header-border: #272727;
@@ -388,6 +389,7 @@ watch(
   --text: #2f2d29;
   --text-muted: #6f6b64;
   --accent: #2d74da;
+  --on-accent: #fff;
   --accent-hover: color-mix(in oklab, var(--accent) 82%, #000000);
   --header-bg: #fbfbfa;
   --header-border: #e7e5e0;
@@ -826,13 +828,14 @@ button:focus-visible,
     scroll-behavior: auto;
   }
 
-  .skip-link,
-  .site-header,
+  .skip-link {
+    transition: none;
+  }
+
   .v-btn,
   .v-chip,
-  .header-action,
-  body {
-    transition-duration: 0.01ms !important;
+  .header-action {
+    transition-property: background-color, border-color, color, opacity;
   }
 
   .v-btn:active,

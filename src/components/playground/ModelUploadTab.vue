@@ -26,7 +26,7 @@
         type="file"
         multiple
         accept=".urdf,.xml,.stl,.obj,.msh,.png,.dae,.glb,.gltf"
-        class="visually-hidden"
+        hidden
         data-test="pg-robot-files-input"
         @change="onFilesSelected"
       />
@@ -36,7 +36,7 @@
         webkitdirectory
         directory
         multiple
-        class="visually-hidden"
+        hidden
         data-test="pg-robot-folder-input"
         @change="onFilesSelected"
       />
@@ -44,7 +44,7 @@
         ref="zipInput"
         type="file"
         accept=".zip,application/zip"
-        class="visually-hidden"
+        hidden
         data-test="pg-robot-zip-input"
         @change="onZipSelected"
       />

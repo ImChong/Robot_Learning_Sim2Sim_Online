@@ -876,7 +876,7 @@ export default {
   left: max(12px, env(safe-area-inset-left, 0px));
   bottom: v-bind(mobileToggleBottom);
   z-index: var(--z-dock-toggle);
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 12px;
   border-radius: var(--radius) !important;
 }
@@ -967,6 +967,13 @@ export default {
   border-radius: var(--radius);
 }
 
+@media (max-height: 520px) {
+  .model-io-sheet-dialog:modal,
+  .model-io-panel-sheet {
+    max-height: calc(100dvh - var(--header-h, 56px) - 24px - env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .model-io-panel-sheet .model-io-body {
   display: flex;
   flex-direction: column;
@@ -997,9 +1004,19 @@ export default {
   margin-right: 0;
 }
 
+.model-io-tabs-mobile,
+.model-io-tabs-mobile :deep(.v-btn),
+.model-io-close {
+  min-height: 44px;
+}
+
+.model-io-close {
+  min-width: 44px;
+}
+
 .model-io-tabs-mobile :deep(.v-btn) {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 44px;
   padding-inline: 4px;
 }
 

@@ -359,7 +359,7 @@ function onDialogClose() {
 .pg-guide-dot.active {
   background: var(--accent, #7aa7ee);
   border-color: var(--accent, #7aa7ee);
-  color: #111622;
+  color: var(--on-accent);
 }
 
 .pg-guide-actions {
@@ -390,6 +390,18 @@ function onDialogClose() {
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .pg-guide-dialog button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .pg-guide-dots,
+  .pg-guide-actions {
+    flex-wrap: wrap;
+  }
+}
+
 .pg-guide-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -403,7 +415,7 @@ function onDialogClose() {
 .pg-guide-btn-primary {
   background: var(--accent, #7aa7ee);
   border-color: var(--accent, #7aa7ee);
-  color: #111622;
+  color: var(--on-accent);
 }
 
 :global([data-theme="light"]) .pg-guide-live-status.is-done,

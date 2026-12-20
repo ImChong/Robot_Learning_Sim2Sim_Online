@@ -36,7 +36,7 @@
         type="file"
         multiple
         accept=".stl,.obj,.msh"
-        class="visually-hidden"
+        hidden
         data-test="pg-scene-mesh-input"
         @change="onMeshSelected"
       />
