@@ -1382,6 +1382,7 @@ export default {
       isDefault: true
     },
     trackingTimer: null,
+    statsTimer: null,
     policies: [
       {
         value: 'g1-amp-walk-run-getup',
@@ -2920,6 +2921,7 @@ export default {
         return;
       }
       const wasPaused = this.demo.params?.paused ?? false;
+      this.stopTrackingPoll();
       this.demo.params.paused = true;
       this.policyLoadError = '';
       try {
@@ -2946,7 +2948,6 @@ export default {
         this.reapplyCustomMotions();
         this.availableMotions = this.getAvailableMotions();
         this.currentMotion = this.demo.params.current_motion ?? this.availableMotions[0] ?? null;
-        this.updateTrackingState();
       } catch (error) {
         if (this.isStalePolicyChange(generation)) {
           return;
@@ -2956,6 +2957,7 @@ export default {
       } finally {
         if (!this.isStalePolicyChange(generation) && this.demo) {
           this.demo.params.paused = wasPaused;
+          this.startTrackingPoll();
         }
       }
       } finally {
@@ -3621,18 +3623,19 @@ export default {
     },
     startTrackingPoll() {
       this.stopTrackingPoll();
-      this.updateTrackingState();
+      if (document.hidden || !this.demo || this.isExternalDemoPolicy) return;
       this.updatePerformanceStats();
-      this.trackingTimer = setInterval(() => {
+      this.statsTimer = setInterval(() => this.updatePerformanceStats(), 500);
+      if (this.isTrackingPolicy) {
         this.updateTrackingState();
-        this.updatePerformanceStats();
-      }, 33);
+        this.trackingTimer = setInterval(() => this.updateTrackingState(), 33);
+      }
     },
     stopTrackingPoll() {
-      if (this.trackingTimer) {
-        clearInterval(this.trackingTimer);
-        this.trackingTimer = null;
-      }
+      clearInterval(this.trackingTimer);
+      clearInterval(this.statsTimer);
+      this.trackingTimer = null;
+      this.statsTimer = null;
     },
     updateTrackingState() {
       const tracking = this.demo?.policyRunner?.tracking ?? null;
@@ -3877,7 +3880,7 @@ export default {
         this.onMicroduckKeyboardBlur();
         this.onParkourKeyboardBlur();
         this.stopTrackingPoll();
-      } else if (this.state === 1 && !this.isExternalDemoPolicy && !this.trackingTimer) {
+      } else if (this.state === 1 && !this.isExternalDemoPolicy && !this.statsTimer) {
         this.startTrackingPoll();
       }
     };

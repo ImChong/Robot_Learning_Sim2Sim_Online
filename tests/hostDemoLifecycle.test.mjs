@@ -82,3 +82,35 @@ test('needsSceneReload loads scene when model is missing even if path matches', 
   assert.equal(needsSceneReload(scene, scene, {}), false);
   assert.equal(needsSceneReload(scene, 'g1/g1.xml', {}), true);
 });
+
+test('resize bursts update the renderer once per changed size or scale', async (t) => {
+  const { MuJoCoDemo } = await import('../src/simulation/main.js');
+  const calls = [];
+  const frames = [];
+  const old = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  t.after(() => { globalThis.requestAnimationFrame = old; });
+  const demo = Object.assign(Object.create(MuJoCoDemo.prototype), {
+    _resizeFrame: null,
+    renderScale: 1,
+    container: { clientWidth: 640, clientHeight: 320 },
+    camera: { updateProjectionMatrix() {} },
+    renderer: { setDrawingBufferSize(...args) { calls.push(args); } },
+    render() {}
+  });
+  demo.onWindowResize();
+  demo.onWindowResize();
+  demo.onWindowResize();
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(demo.camera.aspect, 2);
+  demo.onWindowResize();
+  frames.shift()();
+  assert.equal(calls.length, 1);
+  demo.container.clientHeight = 640;
+  demo.onWindowResize();
+  demo.setRenderScale(1.5);
+  frames.shift()();
+  assert.deepEqual(calls, [[640, 320, 1], [640, 640, 1.5]]);
+  assert.equal(demo.camera.aspect, 1);
+});
