@@ -142,6 +142,10 @@ async function loadMotionIndex(indexPayload, motionsUrl, onProgress, options = {
 
 /** Prefixes (e.g. `g1/`) used to filter entries in examples/scenes/files.json. */
 export function sceneAssetPrefixesForPath(scenePath) {
+  // This MJCF reuses byte-identical Unitree meshes from the AMP bundle.
+  if (scenePath.startsWith('g1_box/')) {
+    return ['g1_box/', 'g1_amp/assets/'];
+  }
   const slash = scenePath.indexOf('/');
   if (slash < 0) {
     return [];
@@ -298,7 +302,9 @@ export function preloadPolicyAssets(policyPath, onnxPath) {
   const lowPriority = { priority: 'low' };
   fetchTextCached(policyPath, undefined, lowPriority)
     .then((text) => {
-      const motionsPath = JSON.parse(text)?.tracking?.motions_path;
+      const config = JSON.parse(text);
+      if (config.runner === 'g1_box') preloadOnnxModel(config.locomotionPath);
+      const motionsPath = config.tracking?.motions_path;
       if (!motionsPath) {
         return null;
       }
@@ -352,6 +358,18 @@ export async function reloadPolicy(policy_path, options = {}) {
   const config = JSON.parse(policyJsonText);
   if (options?.onnxPath) {
     config.onnx = { ...(config.onnx ?? {}), path: options.onnxPath };
+  }
+
+  if (config.runner === 'g1_box') {
+    const { loadG1BoxRunner } = await import('./g1Box/runner.js');
+    configureJointMappings(this, config.joints.map(name => name + '_joint'));
+    this.control_type = 'sensor_pd';
+    this.actionTarget = null;
+    this.params.current_motion = 'default';
+    this.policyRunner = await loadG1BoxRunner(this, config, r => reportInit(0.12 + 0.88 * r));
+    this.syncCachedSimState();
+    reportInit(1);
+    return;
   }
 
   let trackingConfig = null;
@@ -569,7 +587,9 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
       if (!(meshID in meshes)) {
         geometry = new THREE.BufferGeometry();
 
-        let vertex_buffer = model.mesh_vert.subarray(
+        // Three.js uses Y-up. Swizzle a copy, since MuJoCo still uses the Z-up
+        // mesh for collisions and the depth camera reads it in model coordinates.
+        let vertex_buffer = model.mesh_vert.slice(
           model.mesh_vertadr[meshID] * 3,
           (model.mesh_vertadr[meshID] + model.mesh_vertnum[meshID]) * 3);
         for (let v = 0; v < vertex_buffer.length; v += 3) {
@@ -578,7 +598,7 @@ export async function loadSceneFromURL(mujoco, filename, parent) {
           vertex_buffer[v + 2] = -temp;
         }
 
-        let normal_buffer = model.mesh_normal.subarray(
+        let normal_buffer = model.mesh_normal.slice(
           model.mesh_vertadr[meshID] * 3,
           (model.mesh_vertadr[meshID] + model.mesh_vertnum[meshID]) * 3);
         for (let v = 0; v < normal_buffer.length; v += 3) {

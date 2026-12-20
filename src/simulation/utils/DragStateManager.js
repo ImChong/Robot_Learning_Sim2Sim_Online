@@ -147,6 +147,14 @@ export class DragStateManager {
         if (!this.arrow || !this.controls || !this.scene || !this.renderer) {
             return;
         }
+        // Only the scene canvas may initiate a physical pull. A touch can be
+        // reserved for OrbitControls when the active task needs both hands.
+        if (evt.type === 'pointerdown' || evt.type === 'dblclick') {
+            if (evt.target !== this.renderer.domElement) return;
+            // A synthetic double click may not expose pointerType on mobile.
+            if (evt.type === 'pointerdown') this.lastPointerType = evt.pointerType;
+            if (this.ignoreTouch && this.lastPointerType === 'touch') return;
+        }
         if (evt.type == "pointerdown") {
             this.start(evt.clientX, evt.clientY);
             this.mouseDown = true;

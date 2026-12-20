@@ -10,7 +10,7 @@ import { join } from 'node:path';
 export const SW_CACHE_PREFIX = 'sim2sim-runtime-';
 export const DEFAULT_MAX_CACHE_ENTRIES = 160;
 
-const STATIC_OR_SIM_ASSET_RE = '\\.(?:js|mjs|css|woff2?|svg|png|wasm|onnx|xml|stl|gz|json|bin)$';
+const STATIC_OR_SIM_ASSET_RE = '\\.(?:js|mjs|css|woff2?|svg|png|wasm|onnx|xml|stl|obj|gz|json|bin)$';
 
 export function createServiceWorkerSource(version, { maxEntries = DEFAULT_MAX_CACHE_ENTRIES } = {}) {
   const safeVersion = String(version || 'v1').replace(/[^A-Za-z0-9._-]/g, '');

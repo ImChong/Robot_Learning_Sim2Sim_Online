@@ -57,7 +57,7 @@
       <v-btn data-test="parkour-retry" @click="reset">{{ t.parkourRetry }}</v-btn>
     </v-alert>
     <v-alert
-      v-if="isSmallScreen"
+      v-if="isSmallScreen && !isBoxCarryPolicy"
       v-model="showSmallScreenAlert"
       type="info"
       color="surface"
@@ -69,7 +69,7 @@
       {{ t.mobileModeAlert }}
     </v-alert>
     <v-alert
-      v-if="isSafari"
+      v-if="isSafari && !isBoxCarryPolicy"
       v-model="showSafariAlert"
       type="warning"
       color="surface"
@@ -85,8 +85,9 @@
     id="controls-panel"
     ref="mobileControlsPanel"
     tabindex="-1"
-    :aria-label="t.panelTitle"
+    :aria-label="panelTitle"
     :class="['controls', {
+      'box-controls': isBoxCarryPolicy,
       'controls-mobile': isSmallScreen,
       'controls-mobile-collapsed': isSmallScreen && isMobileControlsCollapsed,
       'controls-desktop-collapsed': !isSmallScreen && isMobileControlsCollapsed
@@ -98,20 +99,33 @@
       :class="{ 'controls-card-resizable': !isSmallScreen }"
     >
       <v-card-title :class="['controls-title', { 'controls-title-mobile': isSmallScreen }]">
-        <span>{{ t.panelTitle }}</span>
+        <span><v-icon v-if="isBoxCarryPolicy" icon="ph-package" class="mr-2" size="19" />{{ panelTitle }}</span>
         <v-btn
           size="small"
           variant="text"
           color="primary"
           class="controls-toggle-btn"
           :aria-label="isMobileControlsCollapsed ? t.expandControlPanel : t.collapseControlPanel"
+          :aria-expanded="!isMobileControlsCollapsed"
+          aria-controls="demo-settings"
           @click="toggleMobileControls"
         >
-          {{ isMobileControlsCollapsed ? t.expand : t.collapse }}
+          <v-icon v-if="isBoxCarryPolicy" :icon="isMobileControlsCollapsed ? 'ph-sliders-horizontal' : 'ph-caret-up'" class="mr-1" />
+          {{ isMobileControlsCollapsed ? (isBoxCarryPolicy ? t.boxSettings : t.expand) : t.collapse }}
         </v-btn>
       </v-card-title>
-      <v-card-text v-show="!isMobileControlsCollapsed" class="py-0 controls-body">
-        <div v-if="showExternalSourceLinks" class="training-links">
+      <G1BoxStatus
+        v-if="isBoxCarryPolicy && state === 1 && demo?.policyRunner?.config?.runner === 'g1_box'"
+        ref="boxStatus"
+        :runner="demo.policyRunner"
+        :host="demo"
+        :language="language"
+        :compact="isMobileControlsCollapsed"
+        @restart="reset"
+      />
+      <v-card-text id="demo-settings" v-show="!isMobileControlsCollapsed" class="controls-body"
+        :class="{ 'py-0': !isBoxCarryPolicy }">
+        <div v-if="showExternalSourceLinks && !isBoxCarryPolicy" class="training-links">
           <v-btn
             href="https://github.com/ccrpRepo/AMP_mjlab"
             target="_blank"
@@ -158,13 +172,13 @@
           </v-btn>
         </div>
 
-        <v-divider v-if="showExternalSourceLinks" class="my-2"/>
-        <span class="status-name">{{ t.policy }}</span>
-        <div v-if="policyDescription" class="text-caption">{{ policyDescription }}</div>
+        <v-divider v-if="showExternalSourceLinks && !isBoxCarryPolicy" class="my-2"/>
+        <span v-if="!isBoxCarryPolicy" class="status-name">{{ t.policy }}</span>
+        <div v-if="policyDescription && !isBoxCarryPolicy" class="text-caption">{{ policyDescription }}</div>
         <v-select
           v-model="currentPolicy"
           :items="policyItems"
-          class="mt-2"
+          :class="{ 'mt-2': !isBoxCarryPolicy }"
           :label="t.selectPolicy"
           :aria-label="t.selectPolicy"
           density="compact"
@@ -184,6 +198,16 @@
             ></v-list-item>
           </template>
         </v-select>
+
+        <div v-if="isBoxCarryPolicy" class="text-caption mt-2">
+          {{ policyDescription }}
+          <a v-if="showExternalSourceLinks" href="https://github.com/learnsyslab/g1-mocap-free-box-locomanipulation"
+            target="_blank" rel="noopener noreferrer" class="text-primary text-no-wrap">
+            LearnSysLab <v-icon icon="ph-arrow-up-right" size="13" />
+          </a>
+          <div class="mt-1 text-medium-emphasis">{{ isSmallScreen ? t.boxGestures : t.boxKeys }}</div>
+          <div v-if="isSafari && showSafariAlert" class="mt-1 text-medium-emphasis">{{ t.safariAlert }}</div>
+        </div>
 
         <div v-if="isParkourPolicy" class="parkour-controls mt-4">
           <v-alert
@@ -750,8 +774,8 @@
           @update:modelValue="onReflectionQualityChange"
         ></v-slider>
       </v-card-text>
-      <v-card-actions class="controls-actions">
-        <v-btn color="primary" block @click="reset">{{ isExternalDemoPolicy ? (isParkourPolicy ? t.parkourReset : t.bfmReset) : t.reset }}</v-btn>
+      <v-card-actions v-if="!isBoxCarryPolicy || policyLoadError" class="controls-actions">
+        <v-btn color="primary" block data-test="demo-reset" @click="reset">{{ resetLabel }}</v-btn>
       </v-card-actions>
 
       <template v-if="!isSmallScreen && !isMobileControlsCollapsed">
@@ -826,7 +850,7 @@
     </v-card>
   </v-dialog>
   <ModelIOFlowchart
-    v-if="!isExternalDemoPolicy"
+    v-if="!isExternalDemoPolicy && !isBoxCarryPolicy && demo?.policyRunner?.config?.runner !== 'g1_box'"
     :demo="demo"
     :ready="state === 1"
     :language="language"
@@ -911,6 +935,7 @@
 import { toTrackingMotion } from '@/simulation/retargetMotion.js';
 import { markRaw } from 'vue';
 import ModelIOFlowchart from '@/components/ModelIOFlowchart.vue';
+import G1BoxStatus from '@/components/G1BoxStatus.vue';
 import AmpMobileJoystick from '@/components/AmpMobileJoystick.vue';
 import ParkourMobileJoystick from '@/components/ParkourMobileJoystick.vue';
 import { showExternalSourceLinks } from '@/config/siteLinks.js';
@@ -1001,6 +1026,12 @@ const translations = {
     collapse: 'Collapse',
     trainingCode: 'Training code',
     policy: 'Policy',
+    boxCarryTitle: 'G1 Box Carry',
+    boxSettings: 'Settings',
+    boxGestures: 'Drag to orbit · Pinch to zoom · Tap 0.5× for slow motion',
+    boxKeys: 'Space to pause or resume · Backspace to restart',
+    boxCarryDescription: 'G1 carries a 0.6 kg box about 1.5 m to the green circle along a fixed route.',
+    boxCarryRestart: 'Restart carry',
     selectPolicy: 'Select policy',
     compliance: 'Compliance',
     threshold: 'threshold',
@@ -1179,6 +1210,12 @@ const translations = {
     collapse: '收起',
     trainingCode: '训练代码',
     policy: '策略',
+    boxCarryTitle: 'G1 双手搬箱',
+    boxSettings: '设置',
+    boxGestures: '单指旋转 · 双指缩放 · 点按 0.5× 慢放',
+    boxKeys: '空格暂停或继续 · 退格键重新搬运',
+    boxCarryDescription: 'G1 双手抱起 0.6 kg 的箱子，沿固定路线搬运约 1.5 米，放入绿色圆圈。',
+    boxCarryRestart: '重新搬运',
     selectPolicy: '选择策略',
     compliance: '顺应性',
     threshold: '阈值',
@@ -1352,6 +1389,7 @@ export default {
   name: 'DemoPage',
   components: {
     ModelIOFlowchart,
+    G1BoxStatus,
     AmpMobileJoystick,
     ParkourMobileJoystick
   },
@@ -1397,6 +1435,14 @@ export default {
         policyPath: './examples/checkpoints/g1/amp_policy_walk_run_getup.json',
         onnxPath: './examples/checkpoints/g1/walk_run_getup/model_60000.onnx',
         scenePath: 'g1_amp/scene_g1.xml'
+      },
+      {
+        value: 'g1-box-carry',
+        title: 'G1 Loco-Manipulation',
+        descriptionKey: 'boxCarryDescription',
+        policyPath: './examples/checkpoints/g1/box/config.json',
+        onnxPath: './examples/checkpoints/g1/box/policy.onnx',
+        scenePath: 'g1_box/scene_box.xml'
       },
       {
         value: 'g1-parkour',
@@ -1625,6 +1671,17 @@ export default {
     isAmpPolicy() {
       return this.currentPolicy?.startsWith('g1-amp');
     },
+    isBoxCarryPolicy() {
+      return this.currentPolicy === 'g1-box-carry';
+    },
+    panelTitle() {
+      return this.isBoxCarryPolicy ? this.t.boxCarryTitle : this.t.panelTitle;
+    },
+    resetLabel() {
+      if (this.isBoxCarryPolicy) return this.t.boxCarryRestart;
+      if (this.isExternalDemoPolicy) return this.isParkourPolicy ? this.t.parkourReset : this.t.bfmReset;
+      return this.t.reset;
+    },
     isMicroduckPolicy() {
       return this.currentPolicy === MICRODUCK_POLICY_VALUE;
     },
@@ -1707,7 +1764,7 @@ export default {
       return this.isAmpPolicy || this.isMicroduckWalk;
     },
     isTrackingPolicy() {
-      return !this.isAmpPolicy && !this.isExternalDemoPolicy && !this.isMicroduckPolicy;
+      return this.currentPolicy === 'g1-tracking-latest';
     },
     velocityLimits() {
       return this.isMicroduckWalk ? MICRODUCK_CMD_LIMITS : AMP_CMD_LIMITS;
@@ -1899,6 +1956,17 @@ export default {
     }
   },
   watch: {
+    isBoxCarryPolicy(active) {
+      this.updateScreenState();
+      if (active && this.isSmallScreen) this.isMobileControlsCollapsed = true;
+      this.$nextTick(() => {
+        const settings = this.$refs.mobileControlsPanel?.querySelector('.controls-body');
+        if (settings) settings.scrollTop = 0;
+      });
+    },
+    policyLoadError(error) {
+      if (error && this.isBoxCarryPolicy) this.isMobileControlsCollapsed = false;
+    },
     visualTheme: {
       immediate: true,
       handler(value) {
@@ -1922,7 +1990,7 @@ export default {
         && !/FxiOS\//.test(ua);
     },
     updateScreenState() {
-      const isSmall = window.innerWidth < 500 || window.innerHeight < 700;
+      const isSmall = window.innerWidth < (this.isBoxCarryPolicy ? 960 : 500) || window.innerHeight < 700;
       if (!isSmall && this.isSmallScreen) {
         this.showSmallScreenAlert = true;
       }
@@ -2027,19 +2095,20 @@ export default {
           return;
         }
 
-        const bootHostPolicy = iosBootPolicy
+        const requestedPolicy = iosBootPolicy ?? new URLSearchParams(window.location.search).get('policy');
+        const bootHostPolicy = requestedPolicy
           ? this.policies.find(
             (policy) =>
-              policy.value === iosBootPolicy &&
+              policy.value === requestedPolicy &&
               !policy.isExternalDemo &&
               isPolicyUnlocked(policy, this.unlockedPolicyCodes)
           )
           : null;
         const defaultPolicy = this.policies.find((policy) => policy.value === 'g1-amp-walk-run-getup');
         const selected = bootHostPolicy ?? defaultPolicy;
+        this.currentPolicy = selected.value;
         await this.runWithSimulationLoading((report) => this.initHostDemo(selected, report));
         this.parkourHostTeardown = false;
-        this.currentPolicy = selected.value;
         this.policyBeforeChange = selected.value;
       } catch (error) {
         console.error(error);
@@ -3436,6 +3505,10 @@ export default {
       }
     },
     reset() {
+      if (this.isBoxCarryPolicy && this.policyLoadError) {
+        this.onPolicyChange(this.currentPolicy);
+        return;
+      }
       if (this.isExternalDemoPolicy) {
         if (this.isParkourPolicy) {
           this.clearParkourVirtualInput();
@@ -3855,6 +3928,11 @@ export default {
     this.init();
     this.keydown_listener = (event) => {
       if (this.state !== 1 || !canUseSimulationShortcut(event)) return;
+      if (this.isBoxCarryPolicy && event.code === 'Space') {
+        event.preventDefault();
+        if (!event.repeat) this.$refs.boxStatus?.togglePause();
+        return;
+      }
       this.handleParkourKeyDown(event);
       this.handleAmpKeyDown(event);
       this.handleMicroduckKeyDown(event);
@@ -4320,6 +4398,69 @@ export default {
 
 .controls-mobile :deep(.v-btn) {
   min-height: 32px;
+}
+
+/* Keep playback above the scrollable policy and display settings. */
+.box-controls .controls-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.box-controls .controls-title {
+  flex: none;
+  font-size: 1rem;
+  line-height: 1.25;
+  padding: 6px 8px 0 14px;
+  gap: 2px;
+}
+
+.box-controls .controls-toggle-btn {
+  min-height: 38px;
+  padding-inline: 9px;
+}
+
+.box-controls .controls-body {
+  border-top: 1px solid var(--border-strong);
+  padding: 10px 14px 14px;
+  scrollbar-gutter: stable;
+  min-height: 0;
+}
+
+.box-controls.controls-mobile {
+  max-width: 480px;
+  margin-inline: auto;
+  bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + var(--vvp-offset-bottom, 0px));
+}
+
+.box-controls.controls-mobile .controls-card {
+  max-height: min(55dvh, 456px);
+}
+
+.box-controls.controls-mobile .controls-toggle-btn {
+  min-height: 44px;
+}
+
+.box-controls.controls-mobile :deep(.v-select .v-field) {
+  font-size: .875rem;
+}
+
+.box-controls.controls-mobile-collapsed .controls-card {
+  max-height: none;
+}
+
+@media (orientation: landscape) {
+  .box-controls.controls-mobile {
+    top: calc(var(--header-h, 56px) + 10px);
+    left: auto;
+    bottom: auto;
+    width: clamp(254px, 33vw, 286px);
+    margin: 0;
+  }
+
+  .box-controls.controls-mobile .controls-card {
+    max-height: calc(100dvh - var(--header-h, 56px) - 20px - env(safe-area-inset-bottom, 0px) - var(--vvp-offset-bottom, 0px));
+  }
 }
 
 .controls-mobile .motion-groups {
