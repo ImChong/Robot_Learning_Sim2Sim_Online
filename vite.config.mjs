@@ -5,6 +5,7 @@ import Vuetify, { transformAssetUrls } from 'vite-plugin-vuetify'
 import Fonts from 'unplugin-fonts/vite'
 import MujocoWasm from './scripts/vite-plugin-mujoco-wasm.mjs'
 import SceneMeshGzip from './scripts/vite-plugin-scene-mesh-gzip.mjs'
+import ParkourPolicy from './scripts/vite-plugin-parkour-policy.mjs'
 import ServiceWorkerPlugin from './scripts/vite-plugin-service-worker.mjs'
 
 // Utilities
@@ -50,6 +51,7 @@ export default defineConfig({
     }),
     MujocoWasm(),
     SceneMeshGzip(),
+    ParkourPolicy(),
     ServiceWorkerPlugin(),
   ],
   optimizeDeps: {

@@ -52,6 +52,10 @@
     ></iframe>
   </div>
   <div class="global-alerts">
+    <v-alert v-if="isParkourPolicy && parkourLoadFailed" type="error" class="notice-alert" role="alert">
+      {{ t.parkourInferenceFailed }}
+      <v-btn data-test="parkour-retry" @click="reset">{{ t.parkourRetry }}</v-btn>
+    </v-alert>
     <v-alert
       v-if="isSmallScreen"
       v-model="showSmallScreenAlert"
@@ -1074,6 +1078,8 @@ const translations = {
     parkourResetRun: 'Reset run',
     parkourClimbNote: 'Climbing engages automatically while you hold W.',
     parkourFocusHint: 'Click the demo view first, then use the keys.',
+    parkourInferenceFailed: 'Parkour could not start. Check the depth model and try again.',
+    parkourRetry: 'Retry',
     parkourKeyboardFocusHint: 'Use WASD and Shift on the keyboard; the joystick knob follows while keys are held.',
     parkourSource: 'Embedded build from php-parkour, self-hosted in this site.',
     parkourDepthDiagnostic: 'Depth diagnostic',
@@ -1250,6 +1256,8 @@ const translations = {
     parkourResetRun: '重置当前回合',
     parkourClimbNote: '按住 W 时会自动触发攀爬。',
     parkourFocusHint: '请先点击演示画面，再使用键盘按键。',
+    parkourInferenceFailed: '跑酷策略启动失败，请检查深度模型和网络连接后重试。',
+    parkourRetry: '重试',
     parkourKeyboardFocusHint: '可用 WASD 与 Shift 键盘控制；按住按键时摇杆会同步显示方向。',
     parkourSource: '内嵌自 php-parkour 的构建，已自托管在本站。',
     parkourDepthDiagnostic: '深度诊断',
@@ -1458,6 +1466,7 @@ export default {
     controlPanelResize: null,
     parkourHostTeardown: false,
     parkourLoading: false,
+    parkourLoadFailed: false,
     parkourLoadProgress: 0,
     parkourReceivedProgress: false,
     parkourReloadKey: 0,
@@ -3476,6 +3485,7 @@ export default {
     },
     startParkourLoad() {
       this.clearParkourLoadTimers();
+      this.parkourLoadFailed = false;
       this.parkourLoading = true;
       this.parkourLoadProgress = 0;
       this.parkourReceivedProgress = false;
@@ -3508,6 +3518,17 @@ export default {
       } catch (error) {
         /* focusing can throw in some browsers; safe to ignore */
       }
+    },
+    onParkourLoadFailure() {
+      if (!this.parkourLoading) return;
+      if (!this.isParkourPolicy) {
+        // BFM has its own reporter and keeps the existing fallback.
+        this.finishParkourLoading();
+        return;
+      }
+      this.clearParkourLoadTimers();
+      this.parkourLoading = false;
+      this.parkourLoadFailed = true;
     },
     finishParkourLoading() {
       this.clearParkourLoadTimers();
@@ -3583,33 +3604,21 @@ export default {
             this.parkourLoadProgress = pct;
           }
         }
-      } else if (data.type === 'ready') {
+      } else if (data.type === 'ready' && this.parkourLoading) {
         this.finishParkourLoading();
+      } else if (data.type === 'error') {
+        this.onParkourLoadFailure();
       }
     },
     onParkourLoad() {
-      // The iframe's HTML document loaded, but the heavy MuJoCo + ONNX assets
-      // are still downloading/initialising inside it. Keep the overlay until the
-      // embedded reporter posts 'ready' (scene painted); the timers below guard
-      // against the reporter being unavailable so we never hang on the loader.
       this.clearParkourLoadTimers();
-      if (!this.parkourLoading) {
-        this.focusParkourFrame();
-        return;
-      }
-      // If no progress arrives shortly, assume the reporter is missing and
-      // reveal the demo instead of waiting indefinitely.
+      if (!this.parkourLoading) return;
+      // An iframe load only confirms HTML delivery. Its reporter must also
+      // confirm a painted scene and a successful policy action.
       this.parkourFallbackTimer = setTimeout(() => {
-        if (this.parkourLoading && !this.parkourReceivedProgress) {
-          this.finishParkourLoading();
-        }
+        if (!this.parkourReceivedProgress) this.onParkourLoadFailure();
       }, 8000);
-      // Absolute cap so we never stay on the loader for a pathological load.
-      this.parkourHardTimer = setTimeout(() => {
-        if (this.parkourLoading) {
-          this.finishParkourLoading();
-        }
-      }, 180000);
+      this.parkourHardTimer = setTimeout(() => this.onParkourLoadFailure(), 180000);
     },
     backToDefault() {
       if (!this.demo) {

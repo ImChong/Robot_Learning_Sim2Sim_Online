@@ -8,7 +8,7 @@
  * This script (loaded before the app bundle) reports progress to the parent
  * window via postMessage so it can show a determinate loading bar that matches
  * the other policies, and only reveal the demo once the scene is actually
- * painted.
+ * painted and the policy has returned a valid action.
  */
 (function () {
   'use strict';
@@ -52,14 +52,14 @@
     post('progress', displayed);
   }
 
-  function signalReady() {
+  function finish(success) {
     if (ready) return;
     ready = true;
     if (creepTimer !== null) {
       clearInterval(creepTimer);
       creepTimer = null;
     }
-    post('ready', 1);
+    post(success ? 'ready' : 'error', success ? 1 : 0);
   }
 
   // Gentle time-based creep so the bar always moves forward, even when the
@@ -188,35 +188,26 @@
     }
   }
 
-  function finishWhenPainted() {
-    // One extra frame so the detected frame is definitely presented.
-    requestAnimationFrame(signalReady);
-  }
-
-  // Poll each animation frame until the scene is drawn. A DOM MutationObserver
-  // alone misses the moment the app resizes the canvas / draws its first frame
-  // (property changes rather than child mutations).
-  var canvasFirstSeen = 0;
+  // A painted scene precedes the first depth image and valid policy action.
+  // Stop sampling pixels once painted, but never equate a timeout with success.
+  var painted = false;
   (function waitForScene() {
     if (ready) return;
-    if (canvasSized(document.querySelector('canvas')) && !canvasFirstSeen) {
-      canvasFirstSeen = Date.now();
-    }
-    if (sceneHasContent()) {
-      finishWhenPainted();
+    var demo = window.__parkourDemo;
+    var policy = demo && demo.policyController;
+    if (demo && (demo._policyInitError || (policy && policy.isReady && !policy.depthSession))) {
+      finish(false);
       return;
     }
-    // Safety: if the canvas has been up for a while but content is never detected
-    // (e.g. an unusual scene), reveal it rather than hang on the loader.
-    if (canvasFirstSeen && Date.now() - canvasFirstSeen > 45000) {
-      signalReady();
+    painted = painted || sceneHasContent();
+    if (painted && policy && policy.hasInferred) {
+      requestAnimationFrame(function () { finish(true); });
       return;
     }
     requestAnimationFrame(waitForScene);
   })();
 
-  // Absolute safety net so the host is never stuck on the loader.
-  setTimeout(signalReady, 120000);
+  setTimeout(function () { finish(false); }, 120000);
 
   // Show the bar immediately at 0%.
   post('progress', 0);
