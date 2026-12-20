@@ -459,6 +459,7 @@ let activeSavePromise = Promise.resolve();
 let assetRevision;
 let disposed = false;
 const pendingImports = new Set();
+const pendingOnnx = new Map();
 const configSaveFailed = ref(false);
 const keysHeld = new Set();
 
@@ -891,8 +892,12 @@ function updatePolicy(updated) {
 
 async function handleUploadOnnx({ policyId, file }) {
   runtimeError.value = '';
+  pendingOnnx.set(policyId, file);
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    // Two files can finish reading in the opposite order from selection.
+    const idx = config.policies.findIndex((p) => p.id === policyId);
+    if (pendingOnnx.get(policyId) !== file || idx < 0) return;
     const info = inspectOnnxBytes(bytes);
 
     const nextBytes = new Map(onnxFilesByPolicyId.value);
@@ -903,26 +908,27 @@ async function handleUploadOnnx({ policyId, file }) {
     nextInfo.set(policyId, info);
     onnxInfoByPolicyId.value = nextInfo;
 
-    const idx = config.policies.findIndex((p) => p.id === policyId);
-    if (idx >= 0) {
-      const cur = config.policies[idx];
-      const nextPol = {
-        ...cur,
-        onnxFileName: file.name,
-        inputTensorName: info.primaryInputName ?? cur.inputTensorName,
-        outputTensorName: info.primaryOutputName ?? cur.outputTensorName
-      };
-      if (
-        (!nextPol.jointMappings || nextPol.jointMappings.length === 0)
-        && robotAnalysis.value?.joints?.length
-      ) {
-        nextPol.jointMappings = createJointMappingsFromRobot(robotAnalysis.value.joints);
-      }
-      config.policies[idx] = nextPol;
+    const cur = config.policies[idx];
+    const nextPol = {
+      ...cur,
+      onnxFileName: file.name,
+      inputTensorName: info.primaryInputName ?? cur.inputTensorName,
+      outputTensorName: info.primaryOutputName ?? cur.outputTensorName
+    };
+    if (
+      (!nextPol.jointMappings || nextPol.jointMappings.length === 0)
+      && robotAnalysis.value?.joints?.length
+    ) {
+      nextPol.jointMappings = createJointMappingsFromRobot(robotAnalysis.value.joints);
     }
+    config.policies[idx] = nextPol;
     scheduleAutoSave(true);
   } catch (err) {
-    runtimeError.value = `ONNX parse failed: ${err?.message || String(err)}`;
+    if (pendingOnnx.get(policyId) === file) {
+      runtimeError.value = `ONNX parse failed: ${err?.message || String(err)}`;
+    }
+  } finally {
+    if (pendingOnnx.get(policyId) === file) pendingOnnx.delete(policyId);
   }
 }
 
