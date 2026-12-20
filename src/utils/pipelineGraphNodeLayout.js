@@ -67,7 +67,7 @@ export function computeGraphBounds(nodes, fallback = {}, padding = 32) {
 }
 
 export function loadNodeOverrides(layoutKey) {
-  if (typeof localStorage === 'undefined' || !layoutKey) {
+  if (!layoutKey) {
     return {};
   }
   try {
@@ -86,7 +86,7 @@ export function loadNodeOverrides(layoutKey) {
 }
 
 export function saveNodeOverrides(layoutKey, overrides) {
-  if (typeof localStorage === 'undefined' || !layoutKey) {
+  if (!layoutKey) {
     return;
   }
   try {

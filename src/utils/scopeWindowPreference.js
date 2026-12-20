@@ -15,9 +15,6 @@ export function clampScopeWindowSeconds(seconds) {
 }
 
 export function loadScopeWindowSeconds() {
-  if (typeof localStorage === 'undefined') {
-    return DEFAULT_SCOPE_WINDOW_SECONDS;
-  }
   try {
     const raw = localStorage.getItem(SCOPE_WINDOW_SECONDS_KEY);
     if (raw === null || raw === '') {
@@ -30,9 +27,6 @@ export function loadScopeWindowSeconds() {
 }
 
 export function saveScopeWindowSeconds(seconds) {
-  if (typeof localStorage === 'undefined') {
-    return clampScopeWindowSeconds(seconds);
-  }
   const clamped = clampScopeWindowSeconds(seconds);
   try {
     localStorage.setItem(SCOPE_WINDOW_SECONDS_KEY, String(clamped));

@@ -107,7 +107,7 @@
 
     <v-main class="app-main">
       <Demo v-if="appMode === 'demo'" :visual-theme="currentThemeName" :language="currentLanguage" />
-      <CustomPlayground v-else :visual-theme="currentThemeName" :language="currentLanguage" />
+      <CustomPlayground v-else ref="playground" :visual-theme="currentThemeName" :language="currentLanguage" />
     </v-main>
   </v-app>
 </template>
@@ -169,6 +169,7 @@ const languageStorageKey = 'rl-sim2sim-demo-language'
 const currentThemeName = computed(() => theme.global.name.value)
 const currentLanguage = ref('en')
 const appMode = ref(resolveInitialMode())
+const playground = ref(null)
 
 function resolveInitialMode() {
   if (typeof window === 'undefined') return 'demo'
@@ -179,8 +180,10 @@ function resolveInitialMode() {
   return 'demo'
 }
 
-function setAppMode(mode) {
+async function setAppMode(mode) {
   const next = mode === 'playground' ? 'playground' : 'demo'
+  if (next === appMode.value) return
+  await playground.value?.waitForAutoSave?.()
   appMode.value = next
   if (typeof window !== 'undefined' && window.history?.replaceState) {
     const url = new URL(window.location.href)

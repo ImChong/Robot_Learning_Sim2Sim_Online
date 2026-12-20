@@ -143,6 +143,7 @@ export function exportPlaygroundConfig(config, fileManifest = {}) {
       exportedAt: new Date().toISOString()
     },
     fileManifest: {
+      assetRevision: fileManifest.assetRevision,
       robotEntry: fileManifest.robotEntry ?? config.robot?.entryPath ?? null,
       robotFiles: fileManifest.robotFiles ?? [],
       policyOnnxFiles: (config.policies ?? []).map((p) => ({

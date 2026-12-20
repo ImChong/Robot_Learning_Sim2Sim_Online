@@ -925,7 +925,7 @@ import {
   computeAmpCommandFromKeys,
   isAmpKnockdownKey,
   isAmpMovementKey,
-  shouldIgnoreAmpKeyboardTarget
+  canUseSimulationShortcut
 } from '@/utils/ampKeyboardCommand.js';
 import {
   MICRODUCK_CMD_LIMITS,
@@ -2571,7 +2571,7 @@ export default {
       this.postParkourHostControl({ virtualInput: input });
     },
     handleParkourKeyDown(event) {
-      if (!this.isParkourPolicy || this.state !== 1 || this.isSmallScreen || this.shouldIgnoreAmpKeyboard(event)) {
+      if (!this.isParkourPolicy || this.state !== 1 || this.isSmallScreen) {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
@@ -2610,6 +2610,7 @@ export default {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (!this.parkourShiftHeld) return;
         this.parkourShiftHeld = event.getModifierState('Shift');
         this.applyParkourKeyboardCommand();
         return;
@@ -2617,8 +2618,7 @@ export default {
       if (!isParkourMovementKey(event.code)) {
         return;
       }
-      event.preventDefault();
-      this.parkourKeysHeld.delete(event.code);
+      if (!this.parkourKeysHeld.delete(event.code)) return;
       this.applyParkourKeyboardCommand();
     },
     onParkourKeyboardBlur() {
@@ -2679,9 +2679,6 @@ export default {
         }
       }
     },
-    shouldIgnoreAmpKeyboard(event) {
-      return shouldIgnoreAmpKeyboardTarget(event.target);
-    },
     clearAmpKeyboardState() {
       this.ampKeysHeld.clear();
       this.ampShiftHeld = false;
@@ -2700,7 +2697,7 @@ export default {
       this.onCmdChange();
     },
     handleAmpKeyDown(event) {
-      if (!this.isAmpPolicy || this.state !== 1 || this.shouldIgnoreAmpKeyboard(event)) {
+      if (!this.isAmpPolicy || this.state !== 1) {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
@@ -2732,6 +2729,7 @@ export default {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (!this.ampShiftHeld) return;
         this.ampShiftHeld = event.getModifierState('Shift');
         this.applyAmpKeyboardCommand();
         return;
@@ -2739,8 +2737,7 @@ export default {
       if (!isAmpMovementKey(event.code)) {
         return;
       }
-      event.preventDefault();
-      this.ampKeysHeld.delete(event.code);
+      if (!this.ampKeysHeld.delete(event.code)) return;
       this.applyAmpKeyboardCommand();
     },
     onAmpKeyboardBlur() {
@@ -3362,13 +3359,10 @@ export default {
       this.onCmdChange();
     },
     handleMicroduckKeyDown(event) {
-      if (!this.isMicroduckPolicy || this.state !== 1 || this.shouldIgnoreAmpKeyboard(event)) {
+      if (!this.isMicroduckPolicy || this.state !== 1) {
         return;
       }
       if (event.code === 'Space') {
-        if (event.target?.closest?.('button, [role="button"], a[href]')) {
-          return;
-        }
         if (event.repeat) {
           return;
         }
@@ -3416,6 +3410,7 @@ export default {
         return;
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (!this.ampShiftHeld) return;
         this.ampShiftHeld = event.getModifierState('Shift');
         if (this.isMicroduckWalk) {
           this.applyMicroduckKeyboardCommand();
@@ -3425,8 +3420,7 @@ export default {
       if (!isMicroduckMovementKey(event.code)) {
         return;
       }
-      event.preventDefault();
-      this.ampKeysHeld.delete(event.code);
+      if (!this.ampKeysHeld.delete(event.code)) return;
       if (this.isMicroduckWalk) {
         this.applyMicroduckKeyboardCommand();
       }
@@ -3858,10 +3852,12 @@ export default {
     this.policyBeforeChange = this.currentPolicy;
     this.init();
     this.keydown_listener = (event) => {
+      if (this.state !== 1 || !canUseSimulationShortcut(event)) return;
       this.handleParkourKeyDown(event);
       this.handleAmpKeyDown(event);
       this.handleMicroduckKeyDown(event);
-      if (event.code === 'Backspace' && !this.isParkourPolicy) {
+      if (event.code === 'Backspace' && !this.isExternalDemoPolicy && !event.repeat) {
+        event.preventDefault();
         this.reset();
       }
     };

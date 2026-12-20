@@ -4,9 +4,6 @@ export const themeStorageKey = 'rl-sim2sim-demo-theme'
 export const themeModes = ['dark', 'light', 'system']
 
 export function getStoredThemeMode() {
-  if (typeof localStorage === 'undefined') {
-    return 'dark'
-  }
   try {
     const saved = localStorage.getItem(themeStorageKey)
     return themeModes.includes(saved) ? saved : 'dark'
@@ -16,9 +13,6 @@ export function getStoredThemeMode() {
 }
 
 export function saveStoredThemeMode(mode) {
-  if (typeof localStorage === 'undefined') {
-    return
-  }
   try {
     localStorage.setItem(themeStorageKey, mode)
   } catch {
