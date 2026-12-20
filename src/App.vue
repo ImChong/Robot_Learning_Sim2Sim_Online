@@ -690,7 +690,7 @@ button:focus-visible,
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 960px) {
   .header-inner {
     min-block-size: 52px;
     gap: 6px 8px;
@@ -743,7 +743,7 @@ button:focus-visible,
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px) and (orientation: portrait), (max-width: 559px) {
   .header-inner {
     flex-direction: column;
     align-items: stretch;
@@ -774,15 +774,23 @@ button:focus-visible,
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 360px), (min-width: 560px) and (max-width: 640px) and (orientation: landscape) {
   .header-inner {
     padding-inline-start: max(10px, env(safe-area-inset-left, 0px));
     padding-inline-end: max(10px, env(safe-area-inset-right, 0px));
   }
 
+  .site-title {
+    font-size: 0.9375rem;
+  }
+
   .header-mode-btn {
     padding: 0 6px;
     font-size: 0.75rem;
+  }
+
+  .header-mode-btn .ph {
+    display: none;
   }
 
   .language-toggle {
@@ -816,10 +824,13 @@ button:focus-visible,
     inset: -6px 0;
   }
 
-  .github-link,
   .theme-toggle {
     width: 36px;
     height: 36px;
+  }
+
+  .github-link {
+    width: auto;
   }
 }
 

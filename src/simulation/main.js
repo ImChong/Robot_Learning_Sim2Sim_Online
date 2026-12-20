@@ -304,7 +304,7 @@ export class MuJoCoDemo {
         report(sceneDownload + sceneBuild + policyWeight * p);
       }
     });
-    if (shouldReloadScene) {
+    if (shouldReloadScene || this.policyRunner?.config?.runner === 'g1_box') {
       this.applySceneView(this.policyRunner?.config?.view);
     }
     report(1);
@@ -585,6 +585,7 @@ export class MuJoCoDemo {
       return;
     }
     this.followTargetDesired.set(cached.position.x, this.followHeight, cached.position.z);
+    this.policyRunner?.adjustFollowTarget?.(this.followTargetDesired);
     if (!this.followInitialized) {
       this.followTarget.copy(this.followTargetDesired);
       this.followInitialized = true;
@@ -773,7 +774,8 @@ export class MuJoCoDemo {
       }
       const loopStart = performance.now();
 
-      if (!this.params.paused && this.model && this.data && this.simulation && this.policyRunner) {
+      if (!this.params.paused && this.model && this.data && this.simulation && this.policyRunner
+          && this.policyRunner.canStep !== false) {
         const runner = this.policyRunner;
         const generation = this._policyGeneration;
         const stepDt = (this.timestep ?? 0.002) * (this.decimation ?? 1);
@@ -784,6 +786,10 @@ export class MuJoCoDemo {
         try {
           nextActionTarget = await runner.step(state);
         } catch (e) {
+          if (runner.handleStepError) {
+            runner.handleStepError(e);
+            continue;
+          }
           console.error('Inference error in main loop:', e);
           this.alive = false;
           break;
@@ -813,7 +819,9 @@ export class MuJoCoDemo {
             if (!this.alive || !this.simulation) {
               break;
             }
-            if (this.control_type === 'joint_position') {
+            if (runner.applyControl) {
+              runner.applyControl();
+            } else if (this.control_type === 'joint_position') {
               this.applyJointPositionControl(simQpos, simQvel, simCtrl);
             } else if (this.control_type === 'unitree_position') {
               this.applyUnitreePositionControl(simQpos, simQvel, simCtrl);
@@ -862,8 +870,10 @@ export class MuJoCoDemo {
             }
 
             this.simulation.step();
+            runner.afterSubstep?.(substep);
           }
 
+          runner.afterStep?.();
           if (this.ballJointInfo) {
             const bAdr = this.ballJointInfo.qposAdr;
             const lim = this.ballJointInfo.arenaHalf + 0.1;
@@ -901,7 +911,8 @@ export class MuJoCoDemo {
 
       const loopEnd = performance.now();
       const elapsed = (loopEnd - loopStart) / 1000;
-      const target = this.timestep * this.decimation;
+      // Slow motion changes wall-clock pacing only. Keep every physics and sensor tick.
+      const target = this.timestep * this.decimation / (this.policyRunner?.playbackRate ?? 1);
       const sleepTime = Math.max(0, target - elapsed);
       await new Promise((resolve) => setTimeout(resolve, sleepTime * 1000));
     }
@@ -1272,17 +1283,19 @@ export class MuJoCoDemo {
       return;
     }
     this._knockdownSubstepsRemaining = 0;
+    this._policyGeneration++;
     this.params.paused = true;
     this.simulation.resetData();
     this.applyPolicyInitialState();
     this.simulation.forward();
-    this.syncCachedSimState();
     this.actionTarget = null;
     if (this.policyRunner) {
       const state = this.readPolicyState();
       this.policyRunner.reset(state);
       this.params.current_motion = 'default';
     }
+    this.syncCachedSimState();
+    this.followInitialized = false;
     this.params.paused = false;
   }
 

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <base href="/">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>G1 · 搬箱验证</title>
+  <link rel="icon" href="/favicon.svg">
+  <style>
+    * {box-sizing:border-box}
+    body {margin:0;background:#e3e9ee;color:#1c2e3d;font:15px system-ui,sans-serif;overflow:hidden}
+    #world {display:block;width:100vw;height:100dvh}
+    header,aside,footer {position:absolute;pointer-events:none}
+    header {top:4vh;left:3vw}
+    h1 {margin:5px 0;font-size:clamp(20px,2.3vw,34px);letter-spacing:-.04em}
+    small {font:600 12px ui-monospace,monospace;letter-spacing:.1em}
+    #state {display:inline-block;background:#183a47;color:white;border-radius:6px;padding:6px 12px;font-weight:600}
+    aside {top:4vh;right:3vw;padding:10px;border-radius:10px;background:#152c3c;color:white}
+    #depth {display:block;width:clamp(80px,13vw,192px);image-rendering:pixelated;margin-top:6px}
+    footer {width:min(800px,94vw);left:50%;transform:translateX(-50%);bottom:4vh;background:#fffffff2;border-radius:12px;box-shadow:0 3px 16px #20304016;display:flex;align-items:center;padding:13px 2%;justify-content:space-between;gap:8px}
+    label {font-size:12px;color:#456076}
+    b {display:block;font:600 clamp(14px,1.5vw,21px) ui-monospace,monospace;color:#172c3a;margin-top:3px}
+    button {pointer-events:auto;cursor:pointer;border:none;background:#11675d;color:#fff;border-radius:7px;padding:11px 16px;font:600 14px system-ui}
+    button:disabled {opacity:.55;cursor:default}
+    @media(max-width:600px){aside small{font-size:9px} footer label:nth-child(4){display:none} button{padding:10px 7px}}
+  </style>
+</head>
+<body>
+  <canvas id="world"></canvas>
+  <header>
+    <small>LEARNSYSLAB / SIM2SIM</small>
+    <h1>G1 双手搬箱</h1>
+    <div id="state" role="status">加载场景与策略…</div>
+  </header>
+  <aside><small>D435 · 64 × 48</small><canvas id="depth" width="64" height="48"></canvas></aside>
+  <footer>
+    <label>仿真时间<b id="time">0.00 s</b></label>
+    <label>最大抬升<b id="peak">0.00 m</b></label>
+    <label>持箱位移<b id="carry">0.00 m</b></label>
+    <label>手部接触<b id="grip">等待</b></label>
+    <button disabled id="restart">重置运行</button>
+  </footer>
+  <script type="module" src="/scripts/g1-box-p0/main.js"></script>
+</body>
+</html>
