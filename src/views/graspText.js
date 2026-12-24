@@ -1,0 +1,38 @@
+export const graspText = {
+  zh: {
+    title: '双指抓取实验', scene: '两组平行夹爪对照实验', loading: '正在加载夹爪',
+    keys: '拖动旋转视角，空格播放或暂停，右方向键单步。',
+    jump: '跳到关键时刻并暂停', phases: ['合拢', '抬升', '保持'],
+    questions: ['两指都碰到了，就能抓稳吗？', '夹爪向上，方块为什么会滑落？', '怎样才算抓稳？'],
+    answers: [
+      '两组动作相同。试着改变 B 的摩擦系数，再点「播放」。绿灯表示接触，哪组能抓稳？',
+      '手指从两侧挤压方块，摩擦力向上托住它。挤压力相同时，摩擦系数 μ 越大，能提供的摩擦力上限越高。',
+      '两指都接触方块，且方块底部离桌至少 5 厘米，连续保持 2 秒才算抓稳。',
+    ],
+    equal: '现在两组的摩擦系数都是 0.30。点「播放」，看看两条高度曲线会不会重合。',
+    touching: '两组的指间距都缩到约 44 毫米，和方块一样宽。桌面还托着方块，接下来要看抬升时会怎样。',
+    friction: 'B 组指尖摩擦系数 μ', smooth: '更滑', rough: '摩擦更大', same: '将 B 调到 0.30', restore: '恢复 B 至 0.60',
+    contacts: '接触', gap: '指间距', held: '连续保持', height: '方块离桌高度',
+    waiting: '未接触', touched: '双指接触', single: '单指接触', slipped: '已滑落', holding: '保持中', success: '已抓稳',
+    result: '两组都滑落了。试着调高 B 的摩擦系数。',
+    compare: '为什么只有 B 算抓稳了？',
+  },
+  en: {
+    title: 'Two-finger grasp', scene: 'Two parallel-jaw grippers', loading: 'Loading grippers',
+    keys: 'Drag to orbit, Space to play or pause, Right Arrow to step.',
+    jump: 'Jump to a checkpoint and pause', phases: ['Close', 'Lift', 'Hold'],
+    questions: ['Does contact guarantee a grip?', 'Why can the cube slip?', 'What counts as a secure grip?'],
+    answers: [
+      'Press Play. Watch for green contact lights. Try changing only B’s friction. Which cube will slip?',
+      'Friction holds the cube up. For the same squeeze, a higher friction coefficient μ lets the fingers support more weight.',
+      'For 2 full seconds, both fingers must touch the cube and its bottom must stay at least 5 cm above the table.',
+    ],
+    equal: 'Both friction coefficients are now 0.30. Press Play. Will the two height curves overlap?',
+    touching: 'Both gaps are about 44 mm, the width of the cube. The table still supports each cube. What happens when the grippers lift?',
+    friction: 'B · Finger friction μ', smooth: 'Slippery', rough: 'Grippy', same: 'Match B to A', restore: 'Restore defaults',
+    contacts: 'Contact', gap: 'Jaw gap', held: 'Hold time', height: 'Cube height',
+    waiting: 'Open', touched: 'Both touch', single: 'One touches', slipped: 'Slipped', holding: 'Holding', success: 'Secure',
+    result: 'Both slipped. Try raising B’s friction.',
+    compare: 'How did B pass the test?',
+  },
+}

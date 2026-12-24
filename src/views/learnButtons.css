@@ -1,0 +1,22 @@
+.glass {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(18px);
+  border-radius: var(--radius);
+}
+button, a {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-weight: 550; font-size: .85rem; text-decoration: none;
+  border-radius: 9px; color: var(--text); min-width: 38px; min-height: 38px;
+  padding: 0 11px; transition: background .2s, color .2s;
+}
+i { font-size: 1.12rem; }
+button:disabled { opacity: .42; cursor: default; }
+button:hover:enabled, a:hover { background: var(--bg-alt); }
+button.primary { background: var(--accent); color: var(--on-accent); }
+button.primary:hover:enabled { background: var(--accent-hover); }
+button[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-strong)); }
+@media (pointer: coarse) {
+  button, a { min-height: 42px; }
+}

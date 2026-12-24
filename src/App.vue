@@ -119,7 +119,8 @@
 
     <v-main class="app-main">
       <Demo v-if="appMode === 'demo'" :visual-theme="currentThemeName" :language="currentLanguage" />
-      <Learn v-else-if="appMode === 'learn'" :visual-theme="currentThemeName" :language="currentLanguage" />
+      <component v-else-if="appMode === 'learn'" :is="lesson === 'grasp' ? Grasp : Learn"
+        :visual-theme="currentThemeName" :language="currentLanguage" @lesson="setLesson" />
       <CustomPlayground v-else ref="playground" :visual-theme="currentThemeName" :language="currentLanguage" />
     </v-main>
   </v-app>
@@ -140,6 +141,7 @@ import {
 } from '@/utils/themePreference'
 
 const Learn = defineAsyncComponent(() => import('@/views/Learn.vue'))
+const Grasp = defineAsyncComponent(() => import('@/views/Grasp.vue'))
 const CustomPlayground = defineAsyncComponent(() => import('@/views/CustomPlayground.vue'))
 
 const headerTranslations = {
@@ -189,6 +191,15 @@ const currentThemeName = computed(() => theme.global.name.value)
 const currentLanguage = ref('en')
 const appMode = ref(resolveInitialMode())
 const playground = ref(null)
+const lesson = ref(new URLSearchParams(window.location.search).get('lesson') === 'grasp' ? 'grasp' : 'walk')
+
+function setLesson(next) {
+  lesson.value = next
+  const url = new URL(window.location.href)
+  if (next === 'walk') url.searchParams.delete('lesson')
+  else url.searchParams.set('lesson', next)
+  window.history.replaceState(null, '', url)
+}
 
 function resolveInitialMode() {
   if (typeof window === 'undefined') return 'demo'
@@ -208,6 +219,8 @@ async function setAppMode(mode) {
   if (typeof window !== 'undefined' && window.history?.replaceState) {
     const url = new URL(window.location.href)
     if (url.hash === '#/playground' || url.hash === '#/learn') url.hash = ''
+    if (next === 'learn' && lesson.value === 'grasp') url.searchParams.set('lesson', 'grasp')
+    else url.searchParams.delete('lesson')
     if (next !== 'demo') {
       url.searchParams.set('mode', next)
     } else {
