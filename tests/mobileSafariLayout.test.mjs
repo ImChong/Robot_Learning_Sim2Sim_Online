@@ -21,6 +21,8 @@ test('App.vue uses compact mobile header labels, safe-area insets, dynamic --hea
 
   assert.match(app, /class="header-label-short"/);
   assert.match(app, /modeDemosShort:\s*'Demos'/);
+  assert.match(app, /modeLearnShort:\s*'Learn'/);
+  assert.match(app, /modeLearnShort:\s*'教学'/);
   assert.match(app, /modePlaygroundShort:\s*'Playground'/);
   assert.match(app, /env\(safe-area-inset-top,\s*0px\)/);
   assert.match(app, /new ResizeObserver\(syncHeaderHeight\)/);
