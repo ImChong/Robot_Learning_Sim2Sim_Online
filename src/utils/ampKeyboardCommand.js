@@ -118,7 +118,7 @@ export const AMP_KEYBOARD_CONTROL_ROWS = [
 
 // The unfocused scene receives keys on body. Keep movement after choosing a
 // policy, but never take activation or editing keys from a focused control.
-export function canUseSimulationShortcut(event) {
+export function canUseSimulationShortcut(event, extraTargetSelector = null) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
     return false;
   }
@@ -127,6 +127,7 @@ export function canUseSimulationShortcut(event) {
   const doc = target.ownerDocument;
   if (doc?.hidden || doc?.querySelector('dialog[open], .v-overlay--active[role="dialog"]')) return false;
   if (target === doc?.body || target === doc?.documentElement) return true;
+  if (extraTargetSelector && target.closest?.(extraTargetSelector)) return true;
   if (target.closest?.('[data-test="policy-select"]')) {
     return target.getAttribute('aria-expanded') !== 'true'
       && (isAmpMovementKey(event.code) || event.key === 'Shift');

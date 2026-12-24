@@ -58,6 +58,8 @@ export class MuJoCoDemo {
     this.ballJointInfo = null;
     this.onBeforePolicyStep = null;
     this.onAfterPolicyStep = null;
+    this.onLearnStep = null;
+    this._singleStep = null;
     this.kpPolicy = null;
     this.kdPolicy = null;
     this.actionTarget = null;
@@ -444,6 +446,8 @@ export class MuJoCoDemo {
       this._resizeFrame = null;
     }
     this.alive = false;
+    this.onLearnStep = null;
+    this.finishSingleStep(false);
     if (this._visibilityResumeResolve) {
       const resolve = this._visibilityResumeResolve;
       this._visibilityResumeResolve = null;
@@ -756,11 +760,39 @@ export class MuJoCoDemo {
     }
   }
 
+  get stepBusy() {
+    return Boolean(this._singleStep || this.policyRunner?.isInferencing);
+  }
+
+  /** Let the existing loop run one complete control interval while paused. */
+  stepOnce() {
+    if (!this.alive || !this.params.paused || this.stepBusy || !this.policyRunner
+        || this.policyRunner.canStep === false || !this.model || !this.data || !this.simulation) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      this._singleStep = resolve;
+    });
+  }
+
+  finishSingleStep(completed) {
+    this._singleStep?.(completed);
+    this._singleStep = null;
+  }
+
   async main_loop() {
     if (!this.policyRunner) {
       return;
     }
+    try {
+      await this.runPolicyLoop();
+    } finally {
+      this.alive = false;
+      this.finishSingleStep(false);
+    }
+  }
 
+  async runPolicyLoop() {
     while (this.alive) {
       if (this._isDocumentHidden) {
         this.simStepHz = 0;
@@ -774,19 +806,25 @@ export class MuJoCoDemo {
       }
       const loopStart = performance.now();
 
-      if (!this.params.paused && this.model && this.data && this.simulation && this.policyRunner
+      const singleStep = this._singleStep;
+      if ((singleStep || !this.params.paused) && this.model && this.data && this.simulation && this.policyRunner
           && this.policyRunner.canStep !== false) {
         const runner = this.policyRunner;
         const generation = this._policyGeneration;
         const stepDt = (this.timestep ?? 0.002) * (this.decimation ?? 1);
         this.onBeforePolicyStep?.(stepDt);
         const state = this.readPolicyState();
+        // The cached state can be reused while ONNX is running. Keep the original command.
+        const learn = this.onLearnStep;
+        const command = learn ? state.cmd[0] : 0;
 
         let nextActionTarget;
         try {
           nextActionTarget = await runner.step(state);
         } catch (e) {
+          if (learn) throw e;
           if (runner.handleStepError) {
+            if (singleStep) this.finishSingleStep(false);
             runner.handleStepError(e);
             continue;
           }
@@ -801,8 +839,14 @@ export class MuJoCoDemo {
           || !this.simulation
           || this._policyGeneration !== generation
           || this.policyRunner !== runner
-          || this.params.paused
+          // In Learn Mode, pause at the end of a decision so policy history and
+          // physics always advance together, even if Pause was clicked mid-inference.
+          || (this.params.paused && !singleStep && !learn)
         );
+        if (learn && this.alive && this.policyRunner === runner && this._policyGeneration !== generation) {
+          // A reset during inference may have been followed by a late write to lastActions.
+          runner.reset(this.readPolicyState());
+        }
         if (!isStaleStep) {
           if (nextActionTarget) {
             this.actionTarget = nextActionTarget;
@@ -814,6 +858,23 @@ export class MuJoCoDemo {
           const simQfrcApplied = this.simulation.qfrc_applied;
           const simXpos = this.simulation.xpos;
           const simXquat = this.simulation.xquat;
+          const knee = learn ? runner.policyJointNames.indexOf('left_knee_joint') : -1;
+          if (learn && (knee < 0 || !nextActionTarget)) {
+            throw new Error('No valid left knee target for the lesson');
+          }
+          const sample = learn ? {
+            command,
+            action: runner.lastActions[knee],
+            target: nextActionTarget[knee],
+            angles: [simQpos[this.qpos_adr_policy[knee]]],
+            torques: [],
+            stepMs: stepDt * 1000,
+            defaultAngle: runner.defaultJointPos[knee],
+            scale: runner.actionScale[knee],
+            obsSize: runner.numObs,
+            historyLength: runner.historyLength,
+            actionCount: runner.numActions
+          } : null;
 
           for (let substep = 0; substep < this.decimation; substep++) {
             if (!this.alive || !this.simulation) {
@@ -870,6 +931,10 @@ export class MuJoCoDemo {
             }
 
             this.simulation.step();
+            if (sample) {
+              sample.angles.push(simQpos[this.qpos_adr_policy[knee]]);
+              sample.torques.push(simCtrl[this.ctrl_adr_policy[knee]]);
+            }
             runner.afterSubstep?.(substep);
           }
 
@@ -885,7 +950,10 @@ export class MuJoCoDemo {
             }
           }
 
+          // mj_step integrates qpos last. Refresh body transforms for the final sampled pose.
+          if (sample) this.mujoco.mj_kinematics(this.model, this.data);
           this.syncCachedSimState();
+          if (sample) learn(sample);
 
           this.onAfterPolicyStep?.({
             dt: stepDt,
@@ -903,6 +971,7 @@ export class MuJoCoDemo {
             this._stepLastTime = now;
           }
         }
+        if (singleStep) this.finishSingleStep(!isStaleStep);
       } else {
         this.simStepHz = 0;
         this._stepFrameCount = 0;
@@ -1282,6 +1351,7 @@ export class MuJoCoDemo {
     if (!this.simulation) {
       return;
     }
+    this.finishSingleStep(false);
     this._knockdownSubstepsRemaining = 0;
     this._policyGeneration++;
     this.params.paused = true;
@@ -1296,7 +1366,7 @@ export class MuJoCoDemo {
     }
     this.syncCachedSimState();
     this.followInitialized = false;
-    this.params.paused = false;
+    this.params.paused = Boolean(this.onLearnStep);
   }
 
   render() {

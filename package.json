@@ -16,6 +16,7 @@
     "verify:record-model-io-scope": "node scripts/record-model-io-oscilloscope-video.mjs",
     "verify:record-model-io-flowchart-ops": "node scripts/record-model-io-flowchart-ops-video.mjs",
     "verify:e2e-knockdown": "node scripts/verify-knockdown-button.mjs",
+    "verify:e2e-learn": "node scripts/verify-learn-mode.mjs",
     "verify:e2e-g1-box": "node scripts/verify-g1-box-carry.mjs",
     "verify:e2e-g1-box-mobile": "node scripts/verify-g1-box-carry.mjs --mobile",
     "verify:e2e-policy-net-architecture": "node scripts/verify-policy-net-architecture.mjs",

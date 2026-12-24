@@ -39,6 +39,18 @@
             </button>
             <button
               type="button"
+              :class="['header-action header-mode-btn', { active: appMode === 'learn' }]"
+              :aria-current="appMode === 'learn' ? 'page' : undefined"
+              :aria-label="headerText.modeLearn"
+              data-test="nav-mode-learn"
+              @click="setAppMode('learn')"
+            >
+              <i class="ph ph-graduation-cap" aria-hidden="true"></i>
+              <span class="header-label-full">{{ headerText.modeLearn }}</span>
+              <span class="header-label-short">{{ headerText.modeLearnShort }}</span>
+            </button>
+            <button
+              type="button"
               :class="['header-action header-mode-btn', { active: appMode === 'playground' }]"
               :aria-current="appMode === 'playground' ? 'page' : undefined"
               :aria-label="headerText.modePlayground"
@@ -107,6 +119,7 @@
 
     <v-main class="app-main">
       <Demo v-if="appMode === 'demo'" :visual-theme="currentThemeName" :language="currentLanguage" />
+      <Learn v-else-if="appMode === 'learn'" :visual-theme="currentThemeName" :language="currentLanguage" />
       <CustomPlayground v-else ref="playground" :visual-theme="currentThemeName" :language="currentLanguage" />
     </v-main>
   </v-app>
@@ -118,7 +131,6 @@ import { useTheme } from 'vuetify'
 import Demo from '@/views/Demo.vue'
 import { showExternalSourceLinks } from '@/config/siteLinks'
 
-const CustomPlayground = defineAsyncComponent(() => import('@/views/CustomPlayground.vue'))
 import {
   applyDocumentTheme,
   getStoredThemeMode,
@@ -127,6 +139,9 @@ import {
   themeStorageKey,
 } from '@/utils/themePreference'
 
+const Learn = defineAsyncComponent(() => import('@/views/Learn.vue'))
+const CustomPlayground = defineAsyncComponent(() => import('@/views/CustomPlayground.vue'))
+
 const headerTranslations = {
   en: {
     skipToControls: 'Skip to controls',
@@ -134,6 +149,8 @@ const headerTranslations = {
     workspaceMode: 'Workspace mode',
     modeDemos: 'Built-in Demos',
     modeDemosShort: 'Demos',
+    modeLearn: 'Learn Mode',
+    modeLearnShort: 'Learn',
     modePlayground: 'Custom Playground',
     modePlaygroundShort: 'Playground',
     theme: 'Theme',
@@ -148,6 +165,8 @@ const headerTranslations = {
     workspaceMode: '工作区模式',
     modeDemos: '内置演示',
     modeDemosShort: '演示',
+    modeLearn: '教学模式',
+    modeLearnShort: '教学',
     modePlayground: '自定义 Playground',
     modePlaygroundShort: '自定义',
     theme: '主题',
@@ -174,21 +193,23 @@ const playground = ref(null)
 function resolveInitialMode() {
   if (typeof window === 'undefined') return 'demo'
   const params = new URLSearchParams(window.location.search)
-  if (params.get('mode') === 'playground' || window.location.hash === '#/playground') {
-    return 'playground'
-  }
+  const mode = params.get('mode')
+  if (mode === 'learn' || mode === 'playground' || mode === 'demo') return mode
+  if (window.location.hash === '#/learn') return 'learn'
+  if (window.location.hash === '#/playground') return 'playground'
   return 'demo'
 }
 
 async function setAppMode(mode) {
-  const next = mode === 'playground' ? 'playground' : 'demo'
+  const next = mode === 'playground' || mode === 'learn' ? mode : 'demo'
   if (next === appMode.value) return
   await playground.value?.waitForAutoSave?.()
   appMode.value = next
   if (typeof window !== 'undefined' && window.history?.replaceState) {
     const url = new URL(window.location.href)
-    if (next === 'playground') {
-      url.searchParams.set('mode', 'playground')
+    if (url.hash === '#/playground' || url.hash === '#/learn') url.hash = ''
+    if (next !== 'demo') {
+      url.searchParams.set('mode', next)
     } else {
       url.searchParams.delete('mode')
     }
@@ -684,13 +705,13 @@ button:focus-visible,
   min-height: calc(100dvh - var(--header-h));
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1200px) {
   .brand-tagline {
     display: none;
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1000px) {
   .header-inner {
     min-block-size: 52px;
     gap: 6px 8px;
@@ -774,7 +795,7 @@ button:focus-visible,
   }
 }
 
-@media (max-width: 360px), (min-width: 560px) and (max-width: 640px) and (orientation: landscape) {
+@media (max-width: 440px), (min-width: 560px) and (max-width: 700px) {
   .header-inner {
     padding-inline-start: max(10px, env(safe-area-inset-left, 0px));
     padding-inline-end: max(10px, env(safe-area-inset-right, 0px));
@@ -831,6 +852,25 @@ button:focus-visible,
 
   .github-link {
     width: auto;
+  }
+}
+
+@media (max-width: 360px), (min-width: 560px) and (max-width: 620px) and (orientation: landscape) {
+  .header-inner {
+    column-gap: 4px;
+  }
+
+  .site-title {
+    font-size: 0.875rem;
+  }
+
+  .header-right {
+    gap: 6px;
+  }
+
+  .header-mode-btn,
+  .language-toggle {
+    padding: 0 2px;
   }
 }
 
