@@ -8,30 +8,10 @@
         </div>
       </div>
 
-      <template v-if="ready">
-        <div class="status glass">
-          <strong>G1 AMP</strong>
-          <span>{{ paused ? t.paused : t.running }}</span>
-          <span>{{ (tick * sample.stepMs / 1000).toFixed(2) }} s</span>
-        </div>
-        <button class="view glass" :aria-label="t.view" :title="t.view" @click="resetView">
-          <i class="ph ph-frame-corners" aria-hidden="true"></i>
-        </button>
-        <div class="playback glass">
-          <button class="primary" data-test="learn-play" :disabled="pending" @click="togglePlay">
-            <i :class="['ph', paused ? 'ph-play' : 'ph-pause']" aria-hidden="true"></i>
-            {{ paused ? t.play : t.pause }}
-          </button>
-          <button data-test="learn-step" :disabled="pending || !paused" @click="advance()">
-            <i class="ph ph-skip-forward" aria-hidden="true"></i>{{ t.step }} +{{ sample.stepMs }} ms
-          </button>
-          <button data-test="learn-slow" :aria-pressed="slow" :title="t.slow" :aria-label="t.slow"
-            @click="toggleSpeed">0.25×</button>
-          <button data-test="learn-reset" :disabled="pending" :aria-label="t.reset" :title="t.reset" @click="restart">
-            <i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i>
-          </button>
-        </div>
-      </template>
+      <LearnControls lesson="walk" :language="language" :ready="ready" :paused="paused" :slow="slow"
+        :pending="pending" :step-ms="sample?.stepMs" :time="tick * (sample?.stepMs || 0) / 1000"
+        @lesson="$emit('lesson', $event)" @view="resetView" @play="togglePlay" @step="advance()"
+        @slow="toggleSpeed" @reset="restart" />
     </section>
 
     <aside v-if="ready" id="controls-panel" class="panel glass" tabindex="-1" :aria-label="t.title">
@@ -117,9 +97,11 @@ import loadMujoco from '@/simulation/loadMujoco.js'
 import { buildObsLayout } from '@/simulation/policyTelemetry.js'
 import { AMP_CMD_WALK, canUseSimulationShortcut } from '@/utils/ampKeyboardCommand.js'
 import { showExternalSourceLinks } from '@/config/siteLinks'
+import LearnControls from '@/components/LearnControls.vue'
 import LearnKneeChart from '@/components/LearnKneeChart.vue'
 import { lessonText } from './learnText.js'
 
+defineEmits(['lesson'])
 const props = defineProps({ language: String, visualTheme: String })
 const t = computed(() => lessonText[props.language] ?? lessonText.en)
 const commands = [
@@ -309,54 +291,11 @@ onBeforeUnmount(() => {
 })
 </script>
 
+<style scoped src="./learnButtons.css"></style>
+<style scoped src="./learn.css"></style>
 <style scoped>
-.learn {
-  position: fixed;
-  inset: var(--header-h) 0 0;
-  display: grid;
-  --panel-width: clamp(365px, 34vw, 440px);
-  grid-template-columns: minmax(0, 1fr) var(--panel-width);
-  color: var(--text);
-  font-size: .875rem;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-  background: var(--bg);
-  --gap: clamp(12px, 1.6vw, 24px);
-}
-.glass {
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(18px);
-  border-radius: var(--radius);
-}
-.stage, .viewport { position: relative; min-height: 0; }
-.viewport { height: 100%; margin-right: calc(-1 * var(--panel-width)); overflow: hidden; }
 #mujoco-container { width: 100%; height: 100%; touch-action: none; }
 #mujoco-container :deep(canvas) { display: block; width: 100%; height: 100%; }
-.status, .view, .playback { position: absolute; display: flex; align-items: center; }
-.status {
-  top: var(--gap); left: var(--gap); border-radius: 10px;
-  padding: 9px 13px; font-size: .8rem; color: var(--text-muted); gap: 12px;
-}
-.status strong { color: var(--text); border-right: 1px solid var(--border-strong); padding-right: 12px; }
-.view { right: var(--gap); top: var(--gap); border-radius: 10px; }
-.playback {
-  left: 50%; bottom: var(--gap); transform: translateX(-50%);
-  padding: 6px; gap: 3px; white-space: nowrap; box-shadow: var(--shadow-md);
-}
-button, a {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  font-weight: 550; font-size: .85rem; text-decoration: none;
-  border-radius: 9px; color: var(--text); min-width: 38px; min-height: 38px;
-  padding: 0 11px; transition: background .2s, color .2s;
-}
-i { font-size: 1.12rem; }
-button:disabled { opacity: .42; cursor: default; }
-button:hover:enabled, a:hover { background: var(--bg-alt); }
-button.primary { background: var(--accent); color: var(--on-accent); }
-button.primary:hover:enabled { background: var(--accent-hover); }
-button[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-strong)); }
 .marker { position: absolute; pointer-events: none; color: var(--accent); white-space: nowrap; }
 .marker::before {
   content: ''; position: absolute; transform: translate(-50%, -50%); width: 17px; height: 17px;
@@ -371,31 +310,14 @@ button[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb,
   box-shadow: var(--shadow-sm); color: var(--text); font-size: .8rem;
 }
 .marker b { color: var(--accent); margin-left: 5px; font-family: var(--font-mono); }
-.panel {
-  position: relative; min-height: 0; align-self: center; display: flex; flex-direction: column;
-  max-height: calc(100% - 2 * var(--gap)); margin: var(--gap) var(--gap) var(--gap) 0;
-  box-shadow: var(--shadow-md); overflow: hidden;
-}
-.panel-body {
-  overflow: auto; overscroll-behavior: contain; padding: 20px;
-  display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin;
-}
-header, footer, h2, .command { display: flex; align-items: center; }
-header, .command { justify-content: space-between; gap: 4px; color: var(--text-muted); font-size: .8rem; }
-h2 { gap: 8px; font-size: 1.125rem; font-weight: 600; color: var(--text); }
-h2 i { font-size: 1.35rem; color: var(--accent); }
-.chapters, .directions { display: flex; gap: 4px; }
-.chapters { border: 1px solid var(--border-strong); padding: 3px; border-radius: 10px; background: var(--bg-alt); }
-.chapters button, .directions button { flex: 1; padding: 0 3px; font-size: .8rem; }
-.chapters button { min-height: 32px; border-radius: 7px; color: var(--text-muted); }
-.chapters button[aria-pressed=true] { background: var(--surface-strong); box-shadow: 0 1px 4px rgba(0,0,0,.08); color: var(--accent); }
-h3 { font-size: 1.06rem; margin: 0 0 6px; font-weight: 600; }
-p { line-height: 1.65; margin: 0; color: var(--text-muted); }
-.directions { gap: 7px; }
-.directions button { border: 1px solid var(--border-strong); min-height: 41px; }
+.directions { display: flex; gap: 7px; }
+.directions button { flex: 1; padding: 0 3px; font-size: .8rem; border: 1px solid var(--border-strong); min-height: 41px; }
 .directions button[aria-pressed=true] { border-color: var(--accent); }
 kbd { font-size: .75rem; font-weight: 550; border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 5px; background: var(--surface-strong); }
-.command { margin-top: -6px; flex-wrap: wrap; }
+.command {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  color: var(--text-muted); font-size: .8rem; margin-top: -6px; flex-wrap: wrap;
+}
 .command b { color: var(--text); font-weight: 550; font-family: var(--font-mono); }
 .illustration {
   display: grid; gap: 6px 16px; margin-top: 12px; padding: 10px 12px;
@@ -405,48 +327,14 @@ kbd { font-size: .75rem; font-weight: 550; border: 1px solid var(--border-strong
 .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin-top: 6px; }
 .inputs span { display: flex; justify-content: space-between; }
 summary { color: var(--accent); cursor: pointer; font-weight: 550; }
-footer { gap: 6px; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--border-strong); }
-footer a { margin-right: auto; color: var(--text-muted); font-size: .8125rem; padding: 0 4px; }
-.load { position: absolute; top: 50%; left: 50%; width: min(88vw, 320px); transform: translate(-50%, -50%); padding: 24px; display: grid; gap: 16px; }
-@media (max-width: 1000px), (max-height: 700px) {
-  .panel-body { padding: 16px; gap: 12px; }
-  .playback button { font-size: .8rem; padding: 0 8px; }
-  footer { padding: 8px 14px; }
-}
 @media (max-width: 760px) and (orientation: portrait) {
-  .learn { grid-template-columns: 100%; grid-template-rows: 40% minmax(0, 1fr); --gap: 8px; --panel-width: 0px; }
-  .panel { margin: 0; max-height: none; height: 100%; border-radius: var(--radius) var(--radius) 0 0; border-bottom: 0; }
-  .panel-body { flex: 1; gap: 10px; padding: 14px 16px; }
-  footer { padding: 6px 14px calc(6px + env(safe-area-inset-bottom, 0px)); }
-  .status { gap: 7px; font-size: .7rem; padding: 6px 8px; }
   .marker::after { width: 21px; }
   .marker span { left: 29px; padding: 4px 6px; font-size: .71rem; }
-  .playback { padding: 3px; gap: 1px; border-radius: 12px; }
-  .playback button { font-size: .76rem; padding: 0 7px; }
-  h2 { font-size: 1rem; }
-  h3 { font-size: .96rem; margin-bottom: 3px; }
-  p { font-size: .81rem; line-height: 1.5; }
-  .chapters button { font-size: .75rem; }
 }
 @media (orientation: landscape) and (max-height: 550px), (orientation: landscape) and (max-width: 760px) {
-  .learn { --panel-width: clamp(300px, 51vw, 345px); --gap: 6px; }
-  .panel { margin: 6px; }
-  .playback { padding: 3px; gap: 1px; }
-  .playback button { font-size: .7rem; padding: 0 4px; }
-  .status { padding: 5px; gap: 6px; font-size: .7rem; }
   .marker::after { width: 15px; }
   .marker span { left: 23px; padding: 4px; font-size: .69rem; }
-  .panel-body { padding: 12px; gap: 10px; }
-  .directions button, .chapters button { font-size: .72rem; }
   .directions { gap: 3px; }
-  h3 { font-size: .94rem; }
-  p { font-size: .79rem; line-height: 1.45; }
-  footer { padding: 4px 12px; }
-}
-@media (pointer: coarse) {
-  button, a { min-height: 42px; }
-}
-@media (max-width: 360px), (orientation: landscape) and (max-width: 640px) {
-  .status strong { display: none; }
+  .directions button { font-size: .72rem; }
 }
 </style>
